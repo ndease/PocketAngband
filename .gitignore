@@ -1,0 +1,5 @@
+/build/
+/pocketangband
+/run/
+*.bmp
+.DS_Store

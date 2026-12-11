@@ -1,0 +1,105 @@
+# PocketAngband
+
+[Angband](https://rephial.org) 4.2 for the **Analogue Pocket**, with a
+control system designed for a handheld's twelve buttons.
+
+| The map (zoom 1) | Quick wheel, adaptive page |
+|---|---|
+| ![map](docs/img/map.png) | ![wheel](docs/img/wheel.png) |
+| **Targeting** | **Zoom 2** |
+| ![look](docs/img/look.png) | ![zoom](docs/img/zoom2.png) |
+
+## The controls in one paragraph
+
+Buttons mean what makes sense for what the game is asking: a command, a
+direction, an item, yes/no, text or a menu. **A** always does it, **B**
+always backs out, and the **hint bar** at the bottom always shows the
+current meaning of every button. On the map, **A** is a *smart action*
+(descend, pick up, fire, rest...). **X** opens a *quick wheel* whose first
+page adapts to your situation: healing when you are hurt, escapes when in
+danger, food when hungry. **L** is a shift key for a second layer, and
+**Start** opens Angband's full command menu, so nothing is ever out of
+reach. The full reference is in [docs/CONTROLS.md](docs/CONTROLS.md).
+
+## Status
+
+* ✅ Plays in the **desktop simulator** (SDL2, macOS/Linux), using only
+  Pocket buttons, at the Pocket's output resolution.
+* ✅ Control system with unit tests, three map zoom levels, on-screen
+  keyboard and adaptive quick wheel.
+* ⏳ **Hardware**: targets the
+  [openfpga-litex](https://github.com/agg23/openfpga-litex) RISC-V SoC. A
+  draft HAL exists, but the gateware changes, toolchain build, data-slot
+  file layer and saving are still to do. See
+  [docs/DESIGN.md §6](docs/DESIGN.md#6-hardware-bring-up-not-done-yet).
+
+## Build and run the simulator
+
+```bash
+git submodule update --init
+```
+
+```bash
+brew install sdl2
+```
+
+```bash
+make run
+```
+
+`make run` starts the game. Pass `-n` (`./pocketangband -n`) to start a new
+character. Saves go to `run/`.
+
+Keyboard (any SDL game controller also works, mapped by button position):
+
+| Pocket | Keyboard |
+|---|---|
+| D-pad | Arrow keys |
+| A / B | X / Z |
+| X / Y | S / A |
+| L / R | Q / W |
+| Start / Select | Enter / Right Shift (or Backspace) |
+| *(simulator only)* screenshot / quit | F12 / Escape |
+
+## Tests
+
+```bash
+make test
+```
+
+**Scripted runs** drive the simulator with button input, for repeatable UI
+checks:
+
+```bash
+POCKET_SCRIPT=demo.txt POCKET_HEADLESS=1 ./pocketangband -n
+```
+
+The script format has one step per line:
+
+* `a 80`, `l,up 120`, `none 500`: hold those buttons for that many ms
+* `shot file.bmp`: save a screenshot
+* `quit`: end the run
+* `#`: a comment
+
+Other variables: `POCKET_LIB` (Angband `lib/` path), `POCKET_USER`
+(writable save directory) and `POCKET_MEMSTATS=1` (print heap use on exit,
+macOS only).
+
+## Layout
+
+```
+src/controls.[ch]    gesture engine + per-context mappings (pure C, tested)
+src/pocket-input.c   context tracking, smart action, wheel, keyboard, hint bar
+src/pocket-term.c    Angband terminal: renderer and map zoom
+src/pocket-main.c    entry point
+src/hal.h            hardware abstraction
+src/hal-sdl.c        desktop simulator
+src/hal-pocket.c     Analogue Pocket (openfpga-litex), untested draft
+src/fonts/           generated from Angband's lib/fonts (tools/fon2c.py)
+vendor/angband/      Angband 4.2.5, git submodule, unmodified
+```
+
+## License
+
+GPL v2, the same as Angband. See [LICENSE](LICENSE) and
+[docs/DESIGN.md](docs/DESIGN.md#8-licensing).

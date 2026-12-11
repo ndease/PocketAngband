@@ -1,0 +1,195 @@
+# PocketAngband design
+
+Goal: play Angband 4.2 on the Analogue Pocket with controls built for a
+handheld, rather than a keyboard squeezed onto twelve buttons.
+
+## 1. Platform route
+
+The Pocket runs FPGA cores (openFPGA), not native programs, so Angband
+needs a CPU to run on. Options considered:
+
+| Route | Verdict |
+|---|---|
+| Port to a console that already has a Pocket core (GBA, SNES, ...) | Too little RAM. Angband needs about 9 MB of heap (measured below), and a GBA has 288 KB. |
+| A PC core (ao486) running DOS Angband | Does not fit the Pocket's Cyclone V. A keyboard-era UI would also remain. |
+| **RISC-V soft CPU SoC: [openfpga-litex](https://github.com/agg23/openfpga-litex)** | **Chosen.** VexRiscv rv32imafdc at 57 MHz with an FPU, 64 MB SDRAM, an RGB565 framebuffer, Pocket input registers and data-slot file I/O. It has a C toolchain and is MIT licensed. |
+
+For comparison, Angband 4.2 already ships Nintendo DS/3DS ports
+(`vendor/angband/src/main-nds.c`) that run on a 67 MHz ARM9. A 57 MHz
+RV32 with an FPU and 16x the RAM is in the same class, so CPU speed is not
+expected to be the blocker.
+
+## 2. Architecture
+
+```
+ Angband 4.2.5 (vendor/angband, unmodified)
+   ├── game core
+   └── text UI ──── input hooks (get_check_hook, get_aim_dir_hook, ...)
+          │                     │ wrapped by
+ ┌────────┴─────────┐   ┌───────┴──────────────────────────────┐
+ │ pocket-term.c     │   │ pocket-input.c                        │
+ │  Angband "term":  │   │  context tracking, smart action,      │
+ │  text renderer,   │   │  quick wheel, on-screen keyboard,     │
+ │  map zoom         │   │  hint bar                             │
+ └────────┬─────────┘   └───────┬──────────────────────────────┘
+          │                     │ gestures → intents
+          │              ┌──────┴───────────────────┐
+          │              │ controls.c (pure C, unit  │
+          │              │ tested): gesture engine + │
+          │              │ per-context mappings      │
+          │              └──────┬───────────────────┘
+ ┌────────┴─────────────────────┴───────┐
+ │ hal.h: framebuffer, buttons, time,   │
+ │ paths                                │
+ ├──────────────────┬───────────────────┤
+ │ hal-sdl.c         │ hal-pocket.c       │
+ │ desktop simulator │ openfpga-litex     │
+ └──────────────────┴───────────────────┘
+```
+
+Angband is a pinned git submodule with **no source patches**. The frontend
+works only through Angband's public frontend API (the `term` hooks) and its
+UI input hooks. This keeps upgrades to newer Angband releases cheap.
+
+## 3. Display
+
+* The output is **400×360 RGB565**, exactly a quarter of the Pocket's
+  1600×1440 panel in each direction, so the scaler can use a clean 4× integer
+  scale. The frame is about 280 KB, or 17 MB/s of DMA at 60 Hz.
+* Angband's terminal is **80×29** with 5×12 cells: the public-domain X11 5×8
+  font (shipped in `lib/fonts`) plus extra leading. Angband needs at least
+  80×24.
+* The bottom 12 px hold the **hint bar**.
+* **Map zoom.** 80 columns on a 3.5" screen means very small glyphs, which is
+  acceptable for text screens and hard on the map. Angband's
+  `tile_width/tile_height` give each map grid several terminal cells. The
+  renderer draws each grid once, with a bigger font, across its whole tile:
+
+  | Level | Tile | Glyph | Visible map |
+  |---|---|---|---|
+  | 0 | 1×1 (5×12 px) | 5×8 | 66×27 grids |
+  | 1 (default) | 3×1 (15×12 px) | 8×12 | 22×27 grids |
+  | 2 | 4×2 (20×24 px) | 12×24 | 16×13 grids |
+
+  Zoom applies only while no menu has saved the screen
+  (`screen_save_depth == 0`). Menus drawn over the map stay crisp, and a
+  partly covered tile is repaired from its anchor cell when the menu closes.
+
+## 4. The control system
+
+### Principles
+
+1. **Context decides meaning.** The same button does the natural thing for
+   whatever Angband is waiting for: a command, a direction, an item, yes/no,
+   text, or a menu. Twelve buttons then cover a lot of ground without
+   chords nobody can remember.
+2. **One grammar.** A = do / OK / yes, B = back / no, D-pad = move or
+   direction, Select = keyboard. Every context keeps these.
+3. **The likely action is one press away.** The *smart action* (A on the
+   map) and the *Suggested* wheel page look at the game state and offer what
+   the player most likely wants.
+4. **Everything is still reachable.** Start opens Angband's own command
+   menu, which lists every command, and the keyboard can type any key.
+   Shortcuts never take anything away.
+5. **The controls explain themselves.** The hint bar always shows the
+   current meaning of the buttons, including what the smart action will do
+   and what the shift layer holds while L is down.
+
+### Context detection
+
+The context is worked out on each poll, highest priority first:
+
+| Context | How it is detected |
+|---|---|
+| `LOOK` | We sent `*`/`l` (look/target); cleared on select/escape or back at the command prompt |
+| `AIM`, `ITEM`, `Y/N`, `TEXT` | Angband's `get_aim_dir_hook`, `get_rep_dir_hook`, `get_item_hook`, `get_check_hook`, `get_string_hook` and `get_quantity_hook` are wrapped to push and pop a context stack |
+| `MAP` | `inkey_flag` (Angband sets it while waiting for a command), with a level loaded and no saved screen |
+| `Y/N` | Prompts that read raw keys (birth screens, quick start): the cursor, top and bottom rows contain `[y/n]` or `'Y':` |
+| `MENU` | Everything else: menus, `-more-`, stores, birth, help |
+
+### Gesture engine (`controls.c`)
+
+* **Diagonals.** A D-pad press waits up to **70 ms** for a perpendicular
+  second press and becomes a diagonal if one arrives. Releasing half of a
+  diagonal does not cause a stray cardinal step. Opposite directions cancel.
+* **Auto-repeat.** The first repeat comes after 380 ms, then every 140 ms.
+  Running and alter never repeat.
+* **Modifiers.** In a context, some buttons are declared modifiers. On the
+  map these are L (shift layer), B (run) and X (wheel). A modifier fires on
+  *release*, and only if nothing was pressed while it was held. A long
+  unused press is a "peek" at that layer. Outside the map nothing is
+  deferred, so menus respond on press.
+* **Holds.** R and Select have hold actions on the map (target, full map),
+  at **450 ms**.
+
+The engine and the mappings are pure C with no Angband dependency and are
+covered by `tests/test_controls.c`.
+
+### Adaptive pieces
+
+* **Smart action**, in priority order: stairs → pick up → fire at a visible
+  monster if a launcher has ammo → otherwise wait (when monsters are in view)
+  → rest if hurt and alone → wait.
+* **Suggested wheel page**: healing when below 2/3 HP, escapes when below
+  1/2 HP with monsters in view, fire or throw oil, food when hungry, cast,
+  Word of Recall, then rest, look, map, repeat and the monster list to fill
+  the page. Only *flavour-aware* items are offered, so the wheel never
+  reveals unknown items. Item suggestions queue the game command directly
+  with its item (`cmdq_push` + `cmd_set_arg_item`), with no item menu.
+
+## 5. Measurements (simulator, Apple Silicon)
+
+| What | Value |
+|---|---|
+| Live heap while playing (game data plus a level) | about 8.7 MB |
+| Savefile | about 50 KB |
+| `lib/` files needed at runtime (gamedata, customize, help, screens, user) | about 1.4 MB |
+| Frontend code (excluding fonts) | about 2,300 lines |
+
+## 6. Hardware bring-up (not done yet)
+
+The game runs today in the desktop simulator. These are the remaining steps
+to get it onto the Pocket, roughly in order, with the main risks:
+
+1. **Gateware** (fork of openfpga-litex):
+   * Set the video timing to `400x360@60Hz`. The pixel clock must divide the
+     CPU clock (57.12 MHz / 5 = 11.4 MHz covers 400×360 plus blanking at
+     60 Hz). Set the `video.json` scaler modes for 10:9 at 4×.
+   * Move the framebuffer DMA base above the heap. The stock base at
+     `0x40C00000` leaves only 12 MB under it.
+2. **Toolchain**: `riscv32-unknown-elf-gcc` with newlib,
+   `-march=rv32imafdc -mabi=ilp32d`, using the SoC's linker script. Add a
+   `make pocket` target that builds Angband, the frontend and `hal-pocket.c`
+   into `boot.bin`.
+3. **File layer**: Angband reads `lib/` through stdio (`z-file.c`).
+   * Pack the needed `lib/` subset into one archive, loaded by an APF data
+     slot into SDRAM at boot.
+   * Implement newlib's `_open/_read/_lseek/_close/_fstat` and directory
+     listing over that RAM archive.
+   * Writes (savefile, prefs, scores) go to a small RAM filesystem.
+4. **Saving** (the biggest risk): openfpga-litex reports that SD writes via
+   the APF bridge are broken in current Pocket firmware. The plan is to
+   serialise the user RAM filesystem into a **nonvolatile data slot**, which
+   the Pocket firmware writes back to SD itself on core exit or sleep. This
+   needs testing early. The fallback is to save only on an explicit
+   "Save & quit".
+5. **`hal-pocket.c`**: an untested draft exists (input register,
+   double-buffered framebuffer, vblank wait, `rdcycle` timing). Verify the
+   register bit positions against the generated `csr.h`.
+6. **Sleep/power-off**: autosave on level change (Angband already does), and
+   save when the core is asked to stop.
+7. **Text**: Angband converts text with `mbstowcs`. Make sure newlib has a
+   UTF-8 locale, or install Angband's `text_mbcs_hook`.
+
+## 7. Testing
+
+* `make test`: unit tests for the gesture engine and mappings.
+* `POCKET_SCRIPT=file ./pocketangband`: scripted button input with
+  screenshots, for repeatable UI checks. `POCKET_HEADLESS=1` runs it without
+  a window. See the README for the script format.
+
+## 8. Licensing
+
+Angband 4.2 is GPL v2, and this project is GPL v2 to match. The fonts in
+`src/fonts` are generated from Angband's `lib/fonts`, which derive from the
+public-domain X11 misc-fixed fonts. openfpga-litex is MIT licensed.
