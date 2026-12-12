@@ -1,7 +1,7 @@
 /*
  * hal-sdl.c - desktop simulator HAL (SDL2).
  *
- * Shows the 400x360 framebuffer scaled up in a window and maps a keyboard
+ * Shows the framebuffer (320x240, or 400x360) scaled up in a window and maps a keyboard
  * or any SDL game controller onto the Pocket's buttons. Only Pocket buttons
  * reach the game: the point of the simulator is to play exactly as you
  * would on the handheld.

@@ -29,15 +29,16 @@ ANG_CFLAGS := $(CFLAGS) -w -I$(ANGSRC) -DBUILD_ID=$(VERSION) \
               -DPRIVATE_USER_PATH='"/user"'
 POCKET_CFLAGS := $(CFLAGS) -I$(ANGSRC) -Isrc $(SDL_CFLAGS)
 
-# make SCREEN=320: prototype of a 320x240 screen (openfpgaOS's video mode),
-# built as a separate pocketangband-320 next to the 400x360 simulator.
-SCREEN ?= 400
-ifeq ($(SCREEN),320)
+# The simulator shows openfpgaOS's 320x240 screen, as the Pocket build does.
+# make SCREEN=400 builds pocketangband-400 instead, the 400x360 layout of
+# the earlier openfpga-litex route.
+SCREEN ?= 320
+ifeq ($(SCREEN),400)
+POCKET_OBJDIR := $(BUILD)/pocket-400
+EXE := pocketangband-400
+else
 POCKET_CFLAGS += -DPOCKET_SCREEN_320 -DPOCKET_SCALE=3
 POCKET_OBJDIR := $(BUILD)/pocket-320
-EXE := pocketangband-320
-else
-POCKET_OBJDIR := $(BUILD)/pocket
 EXE := pocketangband
 endif
 
@@ -290,6 +291,6 @@ ofos: $(OF_ELF) $(PAK) pkg/openfpgaos/instance.json
 	@find $(OF_SD) -type f | sort
 
 clean:
-	rm -rf $(BUILD) pocketangband pocketangband-320
+	rm -rf $(BUILD) pocketangband pocketangband-400
 
 .PHONY: all run test fonts clean qemu qemu-run pocket ofos

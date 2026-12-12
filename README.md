@@ -56,9 +56,10 @@ two files stand in for the Pocket's data slots (see "Storage" in
 [docs/DESIGN.md](docs/DESIGN.md)). To look inside a save, run
 `python3 tools/mkpak.py list run/save.pak`.
 
-`make SCREEN=320` builds `pocketangband-320`, a prototype of a 320x240
-screen (the fixed video mode of openfpgaOS): the same 80x29 terminal in
-4x8 cells with a 3x5 font (`tools/mkfont4x8.py`). It uses the same save.
+The simulator shows the Pocket build's 320x240 screen (openfpgaOS's
+fixed video mode): Angband's 80x29 terminal in 4x8 cells with a 3x5 font
+(`tools/mkfont4x8.py`). `make SCREEN=400` builds `pocketangband-400`, the
+400x360 layout of the earlier openfpga-litex route, with the same save.
 
 Keyboard (any SDL game controller also works, mapped by button position):
 

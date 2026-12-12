@@ -18,7 +18,8 @@ plans to release).
 
 Done and tested off-hardware:
 - Desktop simulator (SDL2), full control system, 3 map zoom levels;
-  `make SCREEN=320` for the 320x240 layout (3x5 font, `font_4x8.c`).
+  320x240 by default (3x5 font, `font_4x8.c`); `make SCREEN=400` for the
+  old 400x360 layout.
 - RAM file system (`src/vfs.c`); game data and saves are two `.pak` blobs.
 - Saves: on level change, on quit, and after 20 s idle at the map.
 - `make ofos`: `pocketangband.elf` for openfpgaOS plus an SD card tree
@@ -56,7 +57,7 @@ make && make run                 # simulator (needs SDL2)
 make test                        # control + file-system unit tests
 make qemu-run ARGS=-n SCRIPT=f   # RISC-V build in QEMU (needs qemu + xPack)
 make ofos                        # openfpgaOS SD card tree in build/ofos-sd/
-make SCREEN=320 && ./pocketangband-320   # simulator at openfpgaOS's 320x240
+make SCREEN=400                  # simulator at the old 400x360 (pocketangband-400)
 make pocket                      # openfpga-litex SD card tree (earlier route)
 ```
 

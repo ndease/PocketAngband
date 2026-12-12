@@ -13,7 +13,7 @@ needs a CPU to run on. Options considered:
 | Port to a console that already has a Pocket core (GBA, SNES, ...) | Too little RAM. Angband needs about 9 MB of heap (measured below), and a GBA has 288 KB. |
 | A PC core (ao486) running DOS Angband | Does not fit the Pocket's Cyclone V. A keyboard-era UI would also remain. |
 | RISC-V soft CPU SoC: [openfpga-litex](https://github.com/agg23/openfpga-litex) | First choice, now the fallback. VexRiscv rv32imafdc at 57 MHz with an FPU, 64 MB SDRAM, an RGB565 framebuffer, Pocket input registers and data-slot file I/O. MIT licensed. Its stock video is 266x240; our 400x360 needs a gateware rebuild in Quartus (x86-64 Windows/Linux only), and its authors report bridge writes to SD as unreliable. `hal-pocket.c`, `make pocket`. |
-| **[openfpgaOS](https://github.com/openfpgaOS)** | **Chosen (December 2026).** A prebuilt Pocket core: VexiiRiscv rv32imafc at 95 MHz, 64 MB SDRAM, a small kernel, musl, and an SDK. No Quartus needed, and its save slots (10 × 256 KB, nonvolatile) are tested on hardware. The catch is a fixed 320x240 screen: the 80x29 terminal uses 4x8 cells and our own 3x5 font, judged readable in the simulator (`make SCREEN=320`). SDK and core are Apache-2.0 (see §8). `hal-ofos.c`, `make ofos`. |
+| **[openfpgaOS](https://github.com/openfpgaOS)** | **Chosen (December 2026).** A prebuilt Pocket core: VexiiRiscv rv32imafc at 95 MHz, 64 MB SDRAM, a small kernel, musl, and an SDK. No Quartus needed, and its save slots (10 × 256 KB, nonvolatile) are tested on hardware. The catch is a fixed 320x240 screen: the 80x29 terminal uses 4x8 cells and our own 3x5 font, judged readable in the simulator (its default). SDK and core are Apache-2.0 (see §8). `hal-ofos.c`, `make ofos`. |
 
 For comparison, Angband 4.2 already ships Nintendo DS/3DS ports
 (`vendor/angband/src/main-nds.c`) that run on a 67 MHz ARM9. A 57 MHz
@@ -85,13 +85,13 @@ hardware storage path is the one that gets played and tested.
 
 ## 3. Display
 
-* The output is **400×360 RGB565**, exactly a quarter of the Pocket's
-  1600×1440 panel in each direction, so the scaler can use a clean 4× integer
-  scale. The frame is about 280 KB, or 17 MB/s of DMA at 60 Hz.
-* Angband's terminal is **80×29** with 5×12 cells: the public-domain X11 5×8
-  font (shipped in `lib/fonts`) plus extra leading. Angband needs at least
-  80×24.
-* The bottom 12 px hold the **hint bar**.
+* The output is **320×240 RGB565**, openfpgaOS's fixed video mode (4:3, so
+  the Pocket shows it scaled 5× with bars above and below). The frame is
+  150 KB. (`make SCREEN=400` keeps the earlier 400×360 layout for the
+  openfpga-litex route: 5×12 cells and a 12 px hint bar.)
+* Angband's terminal is **80×29** with 4×8 cells and a 3×5 font drawn for
+  this project (`tools/mkfont4x8.py`). Angband needs at least 80×24.
+* The bottom 8 px hold the **hint bar**.
 * **Map zoom.** 80 columns on a 3.5" screen means very small glyphs, which is
   acceptable for text screens and hard on the map. Angband's
   `tile_width/tile_height` give each map grid several terminal cells. The
@@ -99,9 +99,9 @@ hardware storage path is the one that gets played and tested.
 
   | Level | Tile | Glyph | Visible map |
   |---|---|---|---|
-  | 0 | 1×1 (5×12 px) | 5×8 | 66×27 grids |
-  | 1 (default) | 3×1 (15×12 px) | 8×12 | 22×27 grids |
-  | 2 | 4×2 (20×24 px) | 12×24 | 16×13 grids |
+  | 0 | 1×1 (4×8 px) | 3×5 | 66×27 grids |
+  | 1 (default) | 2×1 (8×8 px) | 5×8 | 33×27 grids |
+  | 2 | 3×2 (12×16 px) | 8×12 | 22×13 grids |
 
   Zoom applies only while no menu has saved the screen
   (`screen_save_depth == 0`). Menus drawn over the map stay crisp, and a
