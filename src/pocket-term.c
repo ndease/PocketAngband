@@ -44,8 +44,8 @@ struct zoom_level {
 static const struct zoom_level zooms[] = {
 #ifdef POCKET_SCREEN_320
 	{ 1, 1, &font_4x8 },   /* 4x8 tiles */
-	{ 2, 1, &font_5x8 },   /* 8x8 tiles */
-	{ 3, 2, &font_8x12 },  /* 12x16 tiles */
+	{ 2, 1, &font_6x8 },   /* 8x8 tiles */
+	{ 3, 2, &font_11x16 }, /* 12x16 tiles */
 #else
 	{ 1, 1, &font_5x8 },   /* whole level width at a glance, 5x12 tiles */
 	{ 3, 1, &font_8x12 },  /* 15x12 tiles */

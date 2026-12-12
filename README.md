@@ -51,7 +51,7 @@ make run
 
 `make run` starts the game. Pass `-n` (`./pocketangband -n`) to start a new
 character. The game is saved to `run/save.pak` on every level change, on
-quit (Escape), and after 20 seconds idle at the map with unsaved turns. `make` also packs the game data into `build/game.pak`. These
+quit (Escape), and after 5 seconds idle at the map with unsaved turns. `make` also packs the game data into `build/game.pak`. These
 two files stand in for the Pocket's data slots (see "Storage" in
 [docs/DESIGN.md](docs/DESIGN.md)). To look inside a save, run
 `python3 tools/mkpak.py list run/save.pak`.
@@ -198,13 +198,20 @@ pkg/openfpgaos/      the openfpgaOS instance: data slots (program, data, save)
 pkg/data.json        the openfpga-litex core's data slots
 src/newlib-stubs.c   the few POSIX calls bare-metal newlib lacks
 src/script.[ch]      scripted button input (simulator and QEMU)
-src/fonts/           generated from Angband's lib/fonts (tools/fon2c.py), and
-                     font_4x8.c, our 3x5 font for 320x240 (tools/mkfont4x8.py)
+src/fonts/           our fonts for 320x240: font_4x8.c (tools/mkfont4x8.py),
+                     font_6x8.c and font_11x16.c (tools/mkfont6x8.py); and
+                     Angband's, for 400x360 only (tools/fon2c.py, GPL v2)
 tools/mkpak.py       builds, lists and unpacks .pak archives
 vendor/angband/      Angband 4.2.5, git submodule, unmodified
 ```
 
 ## License
 
-GPL v2, the same as Angband. See [LICENSE](LICENSE) and
-[docs/DESIGN.md](docs/DESIGN.md#8-licensing).
+Like Angband: GPL v2 or the "Angband licence", at your choice. The
+openfpgaOS (Pocket) build links the Apache-2.0 openfpgaOS SDK, which is not
+compatible with GPL v2, so that build is distributed under the Angband
+licence: free of charge, for educational, research and not-for-profit
+purposes. `make ofos` puts all the licence notices on the SD card, in
+`Assets/angband/common/licenses/`. Angband's own fonts are GPL-only, so
+the Pocket build uses fonts drawn for this project instead. See
+[LICENSE](LICENSE) and [docs/DESIGN.md](docs/DESIGN.md#8-licensing).

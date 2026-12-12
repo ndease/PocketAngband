@@ -100,8 +100,8 @@ hardware storage path is the one that gets played and tested.
   | Level | Tile | Glyph | Visible map |
   |---|---|---|---|
   | 0 | 1×1 (4×8 px) | 3×5 | 66×27 grids |
-  | 1 (default) | 2×1 (8×8 px) | 5×8 | 33×27 grids |
-  | 2 | 3×2 (12×16 px) | 8×12 | 22×13 grids |
+  | 1 (default) | 2×1 (8×8 px) | 5×7 | 33×27 grids |
+  | 2 | 3×2 (12×16 px) | 5×7 at 2× | 22×13 grids |
 
   Zoom applies only while no menu has saved the screen
   (`screen_save_depth == 0`). Menus drawn over the map stay crisp, and a
@@ -312,12 +312,18 @@ to get it onto the Pocket, roughly in order, with the main risks:
      slot holds at that moment.
    * Angband already saves on every level change. On top of that,
      `pocket-input.c` queues Ctrl-S ("Save and don't quit") after
-     20 seconds idle at the command prompt, if turns were played since the
+     5 seconds idle at the command prompt, if turns were played since the
      last save. The message line shows "Saving game... done."
    * Using Angband's normal command path avoids saving from inside the
      input loop.
    * A power-off therefore loses at most the moves since the player last
      paused.
+   * The delay was 20 s at first. On the Pocket, quitting from its menu
+     straight after a few moves lost them (the Pocket warns about unsaved
+     progress whatever the core has saved). It is now 5 s (2 s felt too
+     eager): pause that long before quitting from the menu. A save costs about 5 M instructions, ~50 ms, in qsim.
+     Unverified: whether the core keeps running while the Pocket menu is
+     open.
    * Checked in the simulator and in QEMU: walk, wait, `kill -9`, reload.
      The character is back where they stopped.
 7. **Text**: done. Checked under QEMU: newlib (`_MB_CAPABLE`) accepts
@@ -345,17 +351,43 @@ to get it onto the Pocket, roughly in order, with the main risks:
 Angband 4.2 may be distributed under either GPL v2 or the "Angband
 licence", which allows copying and distribution "for educational, research,
 and not for profit purposes" with the copyright notice kept, and has no
-copyleft (`vendor/angband/docs/copying.rst`). The fonts in `src/fonts` are
-generated from Angband's `lib/fonts`; `font_4x8.c` is drawn for this
-project.
+copyleft (`vendor/angband/docs/copying.rst`). This project's own code uses
+the same dual licence (decided December 2026; `LICENSE`, with the GPL text
+in `LICENSE-GPL2`), as Angband's copying.rst recommends for derivatives.
 
 The openfpgaOS build links Apache-2.0 code from the SDK (`of_init.c` and
 the inline `of_*.h` wrappers) and the SDK's musl (MIT). The FSF considers
-Apache-2.0 incompatible with GPL v2, so a released openfpgaOS build would
-use Angband's other option: distributed free of charge under the Angband
-licence, with the Apache-2.0 notice for the SDK parts and musl's COPYRIGHT.
-That choice, and the license for this project's own code (today GPL v2,
-see LICENSE), are still to be made by the project owner; asking the
-openfpgaOS maintainers how they see GPL-v2-only programs is worthwhile too.
+Apache-2.0 incompatible with GPL v2, so the openfpgaOS build is distributed
+under the Angband licence: free of charge, not for profit. Consequences:
+
+* **Fonts.** Angband's copying.rst lists its fonts as released under the
+  GPL, outside the Angband licence. So the Pocket build uses only fonts
+  drawn for this project: `font_4x8` (3x5 glyphs, the terminal), and
+  `font_6x8` and `font_11x16` (5x7 glyphs at 1x and 2x: map zooms 1 and
+  2, the wheel, the on-screen keyboard). Angband's `font_5x8`, `font_8x12`
+  and `font_12x24` remain for the 400x360 builds (desktop and
+  openfpga-litex), which link no Apache-2.0 code.
+* **Notices.** `make ofos` copies `LICENSE`, `LICENSE-GPL2`, Angband's
+  copying.rst, the SDK's LICENSE and NOTICE and musl's COPYRIGHT to
+  `Assets/angband/common/licenses/` on the SD card, plus `RUNTIME.txt`
+  (`tools/runtime-provenance.py`): the SDK release and commit, the
+  openfpgaOS source commit from the SDK's `runtime/MANIFEST`, and SHA-256
+  sums of the shipped `os.bin`, `loader.bin` and bitstream. The script
+  fails the build if those files don't match the manifest.
+* **Tiles** (DESIGN §6, item 5): Adam Bolt's 16x16 set may be used for any
+  purpose; Gervais 32x32 is CC BY 3.0 (credit needed); the old 8x8 set falls
+  under Angband's terms; Shockbolt's may not be used outside Angband.
+* **Sounds** are CC BY-NC-SA and are not shipped.
+
+The openfpgaOS runtime (`os.bin`, `os25.rbf_r`, `loader.bin`) ships in the
+SD card tree. The SDK's NOTICE says the bitstream embeds GPL-2.0 video
+cores, Analogue's proprietary framework and Intel IP, and points to the
+main repository's NOTICE (github.com/openfpgaOS/openfpgaCore/blob/main/NOTICE),
+which says nothing about redistribution by other projects. In December 2026
+every openfpgaOS game we found, official and third-party (OpenJazz,
+Prehistorik 2, PICO-8, VVVVVV, Lotus 2), shipped the runtime in its release
+ZIP; the most careful added notices, pinned versions and checksums, as
+`RUNTIME.txt` does here. Asking the maintainers remains the only way to a
+definite answer.
 
 openfpga-litex is MIT licensed.

@@ -21,12 +21,14 @@
 #define HINT_H 8
 #define TERM_FONT font_4x8   /* the terminal's text */
 #define UI_FONT font_4x8     /* small overlay text: hint bar, wheel */
+#define BIG_FONT font_11x16  /* large overlay text: wheel, keyboard */
 #else
 #define CELL_W 5
 #define CELL_H 12
 #define HINT_H 12
 #define TERM_FONT font_5x8
 #define UI_FONT font_5x8
+#define BIG_FONT font_8x12
 #endif
 #define TERM_COLS (POCKET_FB_W / CELL_W)              /* 80 */
 #define TERM_ROWS ((POCKET_FB_H - HINT_H) / CELL_H)   /* 29 */

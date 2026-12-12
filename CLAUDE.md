@@ -12,16 +12,17 @@ player's reference.
 openfpga-litex route: a prebuilt Pocket core (95 MHz RISC-V, musl, SDK),
 so no Quartus, and save slots tested on hardware. The catch is a fixed
 320x240 screen; the user judged the 4x8-cell layout readable. See
-DESIGN.md §1, §6 and §8 (licensing: Apache-2.0 SDK vs GPL-v2 Angband, so
-a release uses the "Angband licence" option, not for profit; the user
-plans to release).
+DESIGN.md §1, §6 and §8 (licensing: our code is "GPL v2 or Angband
+licence" like Angband; the Pocket build ships under the Angband licence,
+not for profit, with only fonts drawn for this project, and licence
+notices on the SD card; the user plans to release).
 
 Done and tested off-hardware:
 - Desktop simulator (SDL2), full control system, 3 map zoom levels;
   320x240 by default (3x5 font, `font_4x8.c`); `make SCREEN=400` for the
   old 400x360 layout.
 - RAM file system (`src/vfs.c`); game data and saves are two `.pak` blobs.
-- Saves: on level change, on quit, and after 20 s idle at the map.
+- Saves: on level change, on quit, and after 5 s idle at the map.
 - `make ofos`: `pocketangband.elf` for openfpgaOS plus an SD card tree
   in `build/ofos-sd/`. Boots to the title screen in the SDK's qsim.
 - openfpga-litex route, kept: QEMU build (`make qemu-run`), `make pocket`.

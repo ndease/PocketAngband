@@ -45,8 +45,8 @@ endif
 ANG_OBJS := $(addprefix $(BUILD)/angband/,$(ANG_LIST))
 POCKET_SRCS := src/pocket-main.c src/pocket-term.c src/pocket-input.c \
                src/controls.c src/vfs.c src/script.c src/hal-sdl.c \
-               src/fonts/font_4x8.c src/fonts/font_5x8.c src/fonts/font_8x12.c \
-               src/fonts/font_12x24.c
+               src/fonts/font_4x8.c src/fonts/font_6x8.c src/fonts/font_11x16.c \
+               src/fonts/font_5x8.c src/fonts/font_8x12.c src/fonts/font_12x24.c
 POCKET_OBJS := $(patsubst src/%.c,$(POCKET_OBJDIR)/%.o,$(POCKET_SRCS))
 
 # The game data archive: the part of Angband's lib/ the game reads.
@@ -92,11 +92,15 @@ $(BUILD)/test_controls: tests/test_controls.c src/controls.c src/controls.h src/
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -Isrc -o $@ tests/test_controls.c src/controls.c
 
+# Angband's own fonts (GPL v2 only, 400x360 builds), then ours (see LICENSE).
 FONTS := 5x8 8x12 12x24
 fonts:
 	@for f in $(FONTS); do \
 		python3 -I tools/fon2c.py $(ANGBAND)/lib/fonts/$${f}x.fon font_$$f > src/fonts/font_$$f.c; \
 	done
+	python3 -I tools/mkfont4x8.py > src/fonts/font_4x8.c
+	python3 -I tools/mkfont6x8.py 1 > src/fonts/font_6x8.c
+	python3 -I tools/mkfont6x8.py 2 > src/fonts/font_11x16.c
 
 # --- RISC-V builds: QEMU and the Pocket --------------------------------------
 #
@@ -228,7 +232,7 @@ OF_ANG_CFLAGS := $(OF_CFLAGS) -w -I$(ANGSRC) -DBUILD_ID=$(VERSION) \
 OF_DIR    := $(BUILD)/ofos
 OF_SRCS   := src/pocket-main.c src/pocket-term.c src/pocket-input.c \
              src/controls.c src/vfs.c src/hal-ofos.c \
-             src/fonts/font_4x8.c src/fonts/font_5x8.c src/fonts/font_8x12.c
+             src/fonts/font_4x8.c src/fonts/font_6x8.c src/fonts/font_11x16.c
 OF_OBJS   := $(addprefix $(OF_DIR)/angband/,$(ANG_LIST)) \
              $(patsubst src/%.c,$(OF_DIR)/pocket/%.o,$(OF_SRCS)) \
              $(OF_DIR)/sdk/of_init.o
@@ -278,9 +282,13 @@ OF_SUBST    := -e 's/{{APP}}/pocketangband/g' -e 's/{{NAME}}/Angband/g' \
                -e 's/{{VERSION}}/$(OF_VERSION)/g' \
                -e "s/{{DATE}}/$$(date +%Y-%m-%d)/g" -e "s/{{YEAR}}/$$(date +%Y)/g"
 
+# Licence notices shipped with the build (see LICENSE): Angband's, ours, the
+# SDK's and musl's.
+OF_LICDIR := $(OF_COMMON)/licenses
+
 ofos: $(OF_ELF) $(PAK) pkg/openfpgaos/instance.json
 	@mkdir -p $(OF_COREDIR) $(OF_COMMON) $(OF_SD)/Platforms \
-		$(OF_SD)/Assets/$(OF_PLATFORM)/$(OF_CORE_ID)
+		$(OF_SD)/Assets/$(OF_PLATFORM)/$(OF_CORE_ID) $(OF_LICDIR)
 	@for j in core data video audio input interact variants; do \
 		sed $(OF_SUBST) $(OF_TMPL)/$$j.json > $(OF_COREDIR)/$$j.json; done
 	@sed $(OF_SUBST) $(OF_TMPL)/platform.json \
@@ -289,6 +297,14 @@ ofos: $(OF_ELF) $(PAK) pkg/openfpgaos/instance.json
 	cp $(OF_RT)/os.bin $(OF_COMMON)/
 	cp $(OF_ELF) $(OF_COMMON)/pocketangband.elf
 	cp $(PAK) $(OF_COMMON)/pocketangband.pak
+	cp LICENSE $(OF_LICDIR)/PocketAngband-LICENSE.txt
+	cp LICENSE-GPL2 $(OF_LICDIR)/GPL-2.0.txt
+	cp $(ANGBAND)/docs/copying.rst $(OF_LICDIR)/Angband-copying.txt
+	cp $(OF_SDK_ROOT)/LICENSE $(OF_LICDIR)/openfpgaOS-SDK-LICENSE.txt
+	cp $(OF_SDK_ROOT)/NOTICE $(OF_LICDIR)/openfpgaOS-SDK-NOTICE.txt
+	cp $(OF_SDK)/musl/COPYRIGHT $(OF_LICDIR)/musl-COPYRIGHT.txt
+	python3 -I tools/runtime-provenance.py $(OF_SDK_ROOT) $(OF_COREDIR) \
+		$(OF_COMMON) > $(OF_LICDIR)/RUNTIME.txt
 	cp pkg/openfpgaos/instance.json \
 		$(OF_SD)/Assets/$(OF_PLATFORM)/$(OF_CORE_ID)/Angband.json
 	@python3 -I -c 'import json,sys; [json.load(open(f)) for f in sys.argv[1:]]' \

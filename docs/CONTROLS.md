@@ -121,6 +121,6 @@ the rest count...). It can also be opened with **Select** in any menu.
 ## Saving
 
 There is nothing to do. The game saves on every level change, and after
-20 seconds idle at the map whenever turns were played since the last save
+5 seconds idle at the map whenever turns were played since the last save
 ("Saving game... done." appears at the top). Switching the Pocket off loses
 at most the moves since your last pause.

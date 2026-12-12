@@ -597,8 +597,11 @@ static enum pk_context last_ctx = PK_CTX_MAX;
  * the key keeps it on Angband's normal command path (message line,
  * "-more-" and all) instead of saving from inside this input loop.
  */
+/* Short, because quitting from the Pocket's own menu also gives no warning:
+ * a short pause before quitting should be enough for the save to be done.
+ * A save costs about 5 M instructions (~50 ms) on the Pocket. */
 #ifndef POCKET_AUTOSAVE_IDLE_MS
-#define POCKET_AUTOSAVE_IDLE_MS 20000
+#define POCKET_AUTOSAVE_IDLE_MS 5000
 #endif
 
 static uint32_t last_activity;
@@ -756,15 +759,16 @@ static void draw_wheel(uint16_t *fb)
 		int x = x0 + gap + col * (cw + gap), y = y0 + 14 + gap + row * (ch + gap);
 		uint16_t bg = (d == wheel_sel) ? RGB(60, 60, 140) : RGB(25, 25, 50);
 		if (d == 5) {
-			pk_text(fb, x + (cw - 8 * 8) / 2, y + (ch - 12) / 2, "+ then A",
-			        RGB(140, 140, 160), &font_8x12);
+			pk_text(fb, x + (cw - 8 * BIG_FONT.width) / 2,
+			        y + (ch - BIG_FONT.height) / 2, "+ then A",
+			        RGB(140, 140, 160), &BIG_FONT);
 			continue;
 		}
 		pk_fill(fb, x, y, cw, ch, bg);
 		pk_frame(fb, x, y, cw, ch, RGB(80, 80, 120));
 		if (wheel_valid[d]) {
 			/* Big font when it fits, else the small one. */
-			const struct pocket_font *f = &font_8x12;
+			const struct pocket_font *f = &BIG_FONT;
 			char buf[32];
 			int len;
 			my_strcpy(buf, wheel[d].label, sizeof(buf));
@@ -795,8 +799,9 @@ static void draw_osk(uint16_t *fb)
 			char s[2] = { osk_layout[osk_shift][r][c], 0 };
 			if (r == osk_row && c == osk_col)
 				pk_fill(fb, x, y, cw - 2, ch - 2, RGB(60, 140, 60));
-			pk_text(fb, x + (cw - 2 - 8) / 2, y + 3, s, RGB(255, 255, 255),
-			        &font_8x12);
+			pk_text(fb, x + (cw - 2 - BIG_FONT.width) / 2,
+			        y + (ch - 2 - BIG_FONT.height) / 2, s,
+			        RGB(255, 255, 255), &BIG_FONT);
 		}
 	}
 }
