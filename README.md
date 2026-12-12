@@ -48,8 +48,8 @@ make run
 ```
 
 `make run` starts the game. Pass `-n` (`./pocketangband -n`) to start a new
-character. The game is saved to `run/save.pak` on every level change and on
-quit (Escape). `make` also packs the game data into `build/game.pak`. These
+character. The game is saved to `run/save.pak` on every level change, on
+quit (Escape), and after 20 seconds idle at the map with unsaved turns. `make` also packs the game data into `build/game.pak`. These
 two files stand in for the Pocket's data slots (see "Storage" in
 [docs/DESIGN.md](docs/DESIGN.md)). To look inside a save, run
 `python3 tools/mkpak.py list run/save.pak`.

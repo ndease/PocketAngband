@@ -242,8 +242,20 @@ to get it onto the Pocket, roughly in order, with the main risks:
      `File` API.
 
    A crash paints the screen red and reports `mcause`/`mepc` on the UART.
-6. **Sleep/power-off**: autosave on level change (Angband already does), and
-   save when the core is asked to stop.
+6. **Sleep/power-off**: done.
+   * The core has no warning before it stops: sleep is unsupported, and
+     power-off just ends it. The Pocket flushes whatever save image the
+     slot holds at that moment.
+   * Angband already saves on every level change. On top of that,
+     `pocket-input.c` queues Ctrl-S ("Save and don't quit") after
+     20 seconds idle at the command prompt, if turns were played since the
+     last save. The message line shows "Saving game... done."
+   * Using Angband's normal command path avoids saving from inside the
+     input loop.
+   * A power-off therefore loses at most the moves since the player last
+     paused.
+   * Checked in the simulator and in QEMU: walk, wait, `kill -9`, reload.
+     The character is back where they stopped.
 7. **Text**: done. Checked under QEMU: newlib (`_MB_CAPABLE`) accepts
    `setlocale(LC_CTYPE, "C.UTF-8")`, and `mbstowcs` decodes "Dúnadan" and
    "—" correctly.

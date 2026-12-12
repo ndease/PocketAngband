@@ -588,6 +588,42 @@ static bool rec_ready;
 static uint32_t last_held;
 static enum pk_context last_ctx = PK_CTX_MAX;
 
+/*
+ * Idle autosave. Angband saves on every level change and on quit, but the
+ * Pocket can be switched off or put to sleep at any moment, and then only
+ * the last save survives. So once the game has waited at the command
+ * prompt for a while with turns played since the last save, queue Ctrl-S
+ * ("Save and don't quit") as if the player had pressed it. Going through
+ * the key keeps it on Angband's normal command path (message line,
+ * "-more-" and all) instead of saving from inside this input loop.
+ */
+#ifndef POCKET_AUTOSAVE_IDLE_MS
+#define POCKET_AUTOSAVE_IDLE_MS 20000
+#endif
+
+static uint32_t last_activity;
+static int32_t saved_turn;
+static bool saved_turn_known;
+
+static void idle_autosave(enum pk_context ctx, uint32_t held, uint32_t now)
+{
+	if (held) last_activity = now;
+	if (ctx != PK_CTX_COMMAND || osk_open || wheel_open || keys_pending()
+			|| !character_generated || !player || player->is_dead)
+		return;
+	/* The first time at the prompt is right after loading or a save. */
+	if (!saved_turn_known) {
+		saved_turn = turn;
+		saved_turn_known = true;
+		last_activity = now;
+		return;
+	}
+	if (turn == saved_turn || now - last_activity < POCKET_AUTOSAVE_IDLE_MS)
+		return;
+	saved_turn = turn;
+	send_key(KTRL('S'));
+}
+
 static void handle_quit(void)
 {
 	if (character_generated && inkey_flag && player && !player->is_dead)
@@ -636,6 +672,8 @@ void pocket_input_poll(bool wait)
 			ctx = current_context();
 		}
 
+		if (wait) idle_autosave(ctx, held, now);
+
 		if (held != last_held || ctx != last_ctx) {
 			last_held = held;
 			last_ctx = ctx;
@@ -660,6 +698,11 @@ static void draw_hint_bar(uint16_t *fb)
 	const char *label = NULL;
 	int y = POCKET_FB_H - HINT_H, x;
 	uint16_t chip = RGB(40, 90, 160);
+
+	/* Remember what the bar shows: frames drawn while the game is busy
+	 * (e.g. Term_fresh during a save) can show a passing context, and the
+	 * input loop redraws when the real one differs from this. */
+	last_ctx = current_context();
 
 	if (ctx == PK_CTX_COMMAND && !wheel_open && smart_action(&smart))
 		label = smart.label;
