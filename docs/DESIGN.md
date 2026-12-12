@@ -12,13 +12,13 @@ needs a CPU to run on. Options considered:
 |---|---|
 | Port to a console that already has a Pocket core (GBA, SNES, ...) | Too little RAM. Angband needs about 9 MB of heap (measured below), and a GBA has 288 KB. |
 | A PC core (ao486) running DOS Angband | Does not fit the Pocket's Cyclone V. A keyboard-era UI would also remain. |
-| RISC-V soft CPU SoC: [openfpga-litex](https://github.com/agg23/openfpga-litex) | First choice, now the fallback. VexRiscv rv32imafdc at 57 MHz with an FPU, 64 MB SDRAM, an RGB565 framebuffer, Pocket input registers and data-slot file I/O. MIT licensed. Its stock video is 266x240; our 400x360 needs a gateware rebuild in Quartus (x86-64 Windows/Linux only), and its authors report bridge writes to SD as unreliable. `hal-pocket.c`, `make pocket`. |
-| **[openfpgaOS](https://github.com/openfpgaOS)** | **Chosen (December 2026).** A prebuilt Pocket core: VexiiRiscv rv32imafc at 95 MHz, 64 MB SDRAM, a small kernel, musl, and an SDK. No Quartus needed, and its save slots (10 × 256 KB, nonvolatile) are tested on hardware. The catch is a fixed 320x240 screen: the 80x29 terminal uses 4x8 cells and our own 3x5 font, judged readable in the simulator (its default). SDK and core are Apache-2.0 (see §8). `hal-ofos.c`, `make ofos`. |
+| RISC-V soft CPU SoC: [openfpga-litex](https://github.com/agg23/openfpga-litex) | Tried first, then dropped. VexRiscv at 57 MHz, MIT licensed, but its 266x240 video needed a gateware rebuild in Quartus for our 400x360 layout, and its authors report bridge writes to SD as unreliable. Its HAL, QEMU build and 400x360 layout were removed in December 2026; they are in git history before that. |
+| **[openfpgaOS](https://github.com/openfpgaOS)** | **Chosen (December 2026), running on the Pocket.** A prebuilt Pocket core: VexiiRiscv rv32imafc at 95 MHz, 64 MB SDRAM, a small kernel, musl, and an SDK. No Quartus needed, and its save slots (10 × 256 KB, nonvolatile) work. The catch is a fixed 320x240 screen: the 80x29 terminal uses 4x8 cells and our own 3x5 font, which proved readable. SDK and core are Apache-2.0 (see §8). `hal-ofos.c`, `make ofos`. |
 
 For comparison, Angband 4.2 already ships Nintendo DS/3DS ports
-(`vendor/angband/src/main-nds.c`) that run on a 67 MHz ARM9. A 57 MHz
-RV32 with an FPU and 16x the RAM is in the same class, so CPU speed is not
-expected to be the blocker.
+(`vendor/angband/src/main-nds.c`) that run on a 67 MHz ARM9, which is the
+same class of CPU. On the Pocket a step costs about 4.3 M instructions
+after the work in §6, well within a 70 ms repeat.
 
 ## 2. Architecture
 
@@ -31,7 +31,7 @@ expected to be the blocker.
  │ pocket-term.c     │   │ pocket-input.c                        │
  │  Angband "term":  │   │  context tracking, smart action,      │
  │  text renderer,   │   │  quick wheel, on-screen keyboard,     │
- │  map zoom         │   │  hint bar                             │
+ │  map zoom, tiles  │   │  hint bar                             │
  └────────┬─────────┘   └───────┬──────────────────────────────┘
           │                     │ gestures → intents
           │              ┌──────┴───────────────────┐
@@ -43,8 +43,8 @@ expected to be the blocker.
  │ hal.h: framebuffer, buttons, time,   │
  │ storage blobs  (vfs.c: RAM files)    │
  ├──────────────────┬───────────────────┤
- │ hal-sdl.c         │ hal-pocket.c       │
- │ desktop simulator │ openfpga-litex     │
+ │ hal-sdl.c         │ hal-ofos.c         │
+ │ desktop simulator │ Pocket, openfpgaOS │
  └──────────────────┴───────────────────┘
 ```
 
@@ -60,8 +60,8 @@ hardware storage path is the one that gets played and tested.
 
 | Path | Contents | Comes from | Pocket | Simulator |
 |---|---|---|---|---|
-| `/lib` | gamedata, customize, help, screens (about 1.2 MB) | `build/game.pak`, made by `tools/mkpak.py` | data slot 1, read through the bridge into the heap | file, read into memory |
-| `/user` | savefile, prefs, scores, character dumps (about 50 KB) | the save image | data slot 2, written back through the bridge | `run/save.pak` |
+| `/lib` | gamedata, customize, help, screens, tiles (about 3.4 MB) | `build/game.pak`, made by `tools/mkpak.py` and `tools/mktiles.py` | `pocketangband.pak` in data slot 4, read into the heap | file, read into memory |
+| `/user` | savefile, prefs, scores, character dumps (about 50-70 KB) | the save image | `pocketangband.sav` in save slot 10, written back on every commit | `run/save.pak` |
 
 * Files mounted from an archive are read in place. A file is copied to the
   heap the first time it is written.
@@ -69,8 +69,8 @@ hardware storage path is the one that gets played and tested.
   file-system code. The Makefile compiles it with
   `-include src/vfs-redirect.h`, which renames its `fopen`, `open`, `stat`,
   `mkdir`, `rename`, `remove` and `opendir` calls to `vfs_*`. `vfs_fopen`
-  returns a real stdio `FILE` (`funopen`, which macOS and newlib both have),
-  so the rest of `z-file.c` is unchanged.
+  returns a real stdio `FILE` (`funopen` on macOS, `fopencookie` on glibc
+  and musl), so the rest of `z-file.c` is unchanged.
 * `PRIVATE_USER_PATH` is set to `/user`, so prefs and dumps live with the
   save instead of in Angband's Unix default `~/.angband`.
 * **Saving**: any write under `/user` marks it dirty. The next time the game
@@ -87,8 +87,7 @@ hardware storage path is the one that gets played and tested.
 
 * The output is **320×240 RGB565**, openfpgaOS's fixed video mode (4:3, so
   the Pocket shows it scaled 5× with bars above and below). The frame is
-  150 KB. (`make SCREEN=400` keeps the earlier 400×360 layout for the
-  openfpga-litex route: 5×12 cells and a 12 px hint bar.)
+  150 KB.
 * Angband's terminal is **80×29** with 4×8 cells and a 3×5 font drawn for
   this project (`tools/mkfont4x8.py`). Angband needs at least 80×24.
 * The bottom 8 px hold the **hint bar**.
@@ -117,6 +116,12 @@ hardware storage path is the one that gets played and tested.
   2 MB to the game data (3.4 MB in all). Measured in qsim: a step costs
   the same as in text (about 4.2 M instructions); switching into a tileset
   costs about 58 M (0.6 s) while Angband reads the tile prefs.
+
+  Angband never draws a big tile's padding cells (attr 255); it expects
+  the anchor's tile to cover them. While a menu is open, the map cells
+  Angband restores around it are therefore drawn per cell: the anchor's
+  tile is clipped to the anchor and those padding cells the menu doesn't
+  cover. Switching menu pages and closing a menu restore the map exactly.
 
   Zoom applies only while no menu has saved the screen
   (`screen_save_depth == 0`). Menus drawn over the map stay crisp, and a
@@ -186,40 +191,51 @@ covered by `tests/test_controls.c`.
   reveals unknown items. Item suggestions queue the game command directly
   with its item (`cmdq_push` + `cmd_set_arg_item`), with no item menu.
 
-## 5. Measurements (simulator, Apple Silicon)
+## 5. Measurements
 
 | What | Value |
 |---|---|
-| Live heap on RISC-V (QEMU, newlib): town / first dungeon level | about 3.2 MB / 4.7 MB |
-| RISC-V program size (text + data + bss) | about 1.8 MB |
-| Live heap in the 64-bit macOS simulator (game data plus a level) | about 8.7 MB |
-| The same, plus the simulator's in-memory copy of `game.pak` and the save image | about 10 MB |
-| Save image (`run/save.pak`) | about 45–60 KB |
-| Game data archive (`build/game.pak`) | about 1.2 MB |
+| Program size on openfpgaOS (`pocketangband.elf`, text + data + bss) | about 1.3 MB |
+| Live heap in the 64-bit macOS simulator (game data plus a level) | about 8.7 MB, plus the 3.4 MB game data |
+| Save image (`run/save.pak`) | about 45–70 KB |
+| Game data archive (`build/game.pak`), with tiles | about 3.4 MB |
+| One step on the Pocket (qsim, §6) | about 4.3 M instructions |
+| A save on the Pocket (qsim) | about 5 M instructions, ~50 ms |
 | Frontend code (excluding fonts) | about 3,500 lines |
 
-## 6. Hardware bring-up (not done yet)
-
-### openfpgaOS (current route)
-
-Done, off hardware:
+## 6. The Pocket (openfpgaOS)
 
 * `make ofos` builds `pocketangband.elf` against the SDK's musl
   (rv32imafc/ilp32f, `-nostdinc`, the SDK's `app.ld` and `of_init.c`) with
   the xPack compiler, and lays out `build/ofos-sd/`: a core of our own
   (`PocketAngband.Angband`, platform `angband`) from the SDK's JSON
   templates and its prebuilt `os25` bitstream, loader and kernel.
-* `hal-ofos.c`: 320x240 RGB565 through `of_video_set_mode`, buttons from
-  `of_input_poll_p0` (same bit layout as ours), `of_time_ms`, and files
-  through plain `fopen`: the game data is `pocketangband.pak` in data
-  slot 4, the save `pocketangband.sav` in save slot 10.
+* `hal-ofos.c`: 320x240 RGB565 through `of_video_set_mode`, drawing
+  straight into the kernel's back buffer; buttons from `of_input_poll_p0`
+  (same bit layout as ours); `of_time_ms`; and files through plain
+  `fopen`: the game data is `pocketangband.pak` in data slot 4, the save
+  `pocketangband.sav` in save slot 10.
 * The RAM file system uses musl's `fopencookie` (`POCKET_FOPENCOOKIE`).
-* In the SDK's simulator `tools/qsim`, the ELF boots, reads the game data
-  through the kernel and shows Angband's title screen after about 0.4 G
-  instructions (a few seconds at 95 MHz). qsim models only what Quake
-  needed, so testing needed two local patches to `env.c`: the
-  `timer_get_us/ms` services, and screenshots of kernel flips in RGB565.
-  qsim has no button input, so play and saving were not tested there.
+* **Checked on the Pocket**: boot, play, button timing, menus, both tile
+  views, and saves that reach `Saves/angband/common/pocketangband.sav` and
+  reload.
+* **Sleep and power-off**: the core gets no warning before it stops
+  (sleep is unsupported; quitting from the Pocket's menu or powering off
+  just ends it), and whatever is in the save slot then is what survives.
+  Angband saves on every level change. On top of that, `pocket-input.c`
+  queues Ctrl-S ("Save and don't quit") after 5 seconds idle at the
+  command prompt, if turns were played since the last save; the message
+  line shows "Saving game... done." Going through Angband's normal command
+  path avoids saving from inside the input loop. The delay was 20 s at
+  first, but quitting from the Pocket's menu right after a few moves lost
+  them (the Pocket warns about unsaved progress whatever the core has
+  saved); 2 s felt too eager. Unverified: whether the core keeps running
+  while the Pocket menu is open.
+* **qsim**: the SDK's simulator (`tools/qsim`) boots the ELF. It models
+  only what Quake needed, so we patched our local copy (in
+  `toolchain/openfpgaSDK`, not in git): the `timer_get_us/ms` services,
+  RGB565 screenshots of kernel flips, and the measuring aids listed under
+  "Speed".
 
 **Speed.** On the Pocket, holding a direction felt slow. qsim (with a
 button script, see below) showed a step in a lit room on dungeon level 1
@@ -242,108 +258,6 @@ instruction-based clock (`QSIM_REALTIME=1`, 95 per µs, with
 (`QSIM_INPUT="ms:hexmask,..."`), a flip log (`QSIM_FLIPLOG=1`), exact
 instruction counts in OS calls, and RGB565 screenshots of kernel flips.
 
-To do, on the Pocket:
-
-1. Boot, buttons and gesture timing, game-data load time.
-2. **Saving**: does the image reach `Saves/angband/...` on the SD card and
-   load on the next start, including after power-off from the menu?
-3. **Save size**: one slot holds 256 KB. A new character's save is 54 KB,
-   but Angband's savefile grows with the level size and the player's
-   knowledge. If it outgrows a slot, split the image across slots 10-13
-   (each its own `.sav`), or compress it.
-4. `time()` relies on the kernel's `clock_gettime`; without a clock,
-   `hal_unix_time` returns 0 and timestamps fall back to a fixed epoch.
-5. **Tiles**: done (§3, zoom levels 3 and 4), with Adam Bolt's 16x16 and
-   the original 8x8 tiles through the term's picture hook (no vendor
-   changes). Checked on the Pocket. Avoid Shockbolt's tiles: their
-   license does not allow modification and is unclear outside Angband.
-
-### openfpga-litex (earlier route)
-
-The game runs today in the desktop simulator. These are the remaining steps
-to get it onto the Pocket, roughly in order, with the main risks:
-
-1. **Gateware** (fork of openfpga-litex):
-   * Set the video timing to `400x360@60Hz`. The pixel clock must divide the
-     CPU clock (57.12 MHz / 5 = 11.4 MHz covers 400×360 plus blanking at
-     60 Hz). Set the `video.json` scaler modes for 10:9 at 4×.
-   * The framebuffer can stay where it is. `hal-pocket.c` points the DMA at
-     its own double buffer, and `src/rv/pocket.ld` keeps the program, heap
-     and stack inside the 12 MB below the stock framebuffer at
-     `0x40C00000`. That leaves about 9.8 MB of heap; play needs about
-     6.5 MB, including the 1.2 MB game data.
-   * `data.json` is written: `pkg/data.json`, installed by `make pocket`.
-     It follows Analogue's data.json documentation.
-     * Slot 0 is the program, as in the stock core, but core-specific
-       (`0x4B`: reloadable, core-specific, read-only, reset while loading).
-     * Slot 1 is the game data (`0x0A`: core-specific, read-only, deferload).
-     * Slot 2 is the save (`0x22`: core-specific, plus bit 5, so the
-       firmware creates a 1 MB file of `0xFF` when there is none). It is
-       nonvolatile and deferloaded.
-     * The fork also needs its own `core.json`, with platform `riscv`.
-       `sleep_supported` is false in the stock core, so sleep ends the
-       game, but nonvolatile slots are still flushed.
-2. **Toolchain and build**: done. `make pocket` builds
-   `build/pocket-sd/boot.bin`, plus `make qemu` for testing (§7). It uses
-   xPack `riscv-none-elf-gcc` 15.2 with newlib,
-   `-march=rv32imafdc_zicsr_zifencei -mabi=ilp32d`. Angband and the
-   frontend build without source changes.
-   * `src/rv/start.S`: sets up the stack and `gp`, turns the FPU on,
-     installs a trap handler, clears BSS, then runs constructors and
-     `main`. It is shared with QEMU; upstream's `init_asm.S` does only the
-     stack and BSS.
-   * `src/rv/pocket.ld`: the layout above, with `boot.bin` linked at
-     `0x40000000`, where the core copies slot 0.
-   * `src/rv/pocket-syscalls.c`: console output to the UART, and a heap
-     that fails cleanly instead of growing into the stack.
-   * `src/newlib-stubs.c`: the four POSIX calls newlib lacks. Time comes
-     from the Pocket's RTC.
-3. **File layer**: done, and exercised by the simulator and QEMU (see
-   "Storage" in §2). On the Pocket, `hal-pocket.c` reads slots 1 and 2
-   whole through the bridge file API into the heap. It works in 256 KB
-   chunks and flushes the VexRiscv data cache after each read.
-4. **Saving** (the biggest risk): `hal_save_commit` writes the image into
-   slot 2 with bridge writes; the file size never changes. Analogue's
-   docs say the firmware writes nonvolatile slots back to SD on quit,
-   power-off and sleep. openfpga-litex reports
-   bridge SD writes as unreliable in current Pocket firmware, so this needs
-   testing first. Fallbacks, in order:
-   * a nonvolatile slot that the firmware writes back on exit;
-   * saving only on an explicit "Save & quit";
-   * showing a save code.
-5. **`hal-pocket.c`**: untested on hardware. Verify the following against
-   the generated `csr.h` of the gateware you build:
-   * the input register;
-   * the double-buffered framebuffer and vblank wait;
-   * `rdcycle` timing, the RTC and the bridge registers;
-   * the bridge's "done" status convention, taken from upstream's Rust
-     `File` API.
-
-   A crash paints the screen red and reports `mcause`/`mepc` on the UART.
-6. **Sleep/power-off**: done.
-   * The core has no warning before it stops: sleep is unsupported, and
-     power-off just ends it. The Pocket flushes whatever save image the
-     slot holds at that moment.
-   * Angband already saves on every level change. On top of that,
-     `pocket-input.c` queues Ctrl-S ("Save and don't quit") after
-     5 seconds idle at the command prompt, if turns were played since the
-     last save. The message line shows "Saving game... done."
-   * Using Angband's normal command path avoids saving from inside the
-     input loop.
-   * A power-off therefore loses at most the moves since the player last
-     paused.
-   * The delay was 20 s at first. On the Pocket, quitting from its menu
-     straight after a few moves lost them (the Pocket warns about unsaved
-     progress whatever the core has saved). It is now 5 s (2 s felt too
-     eager): pause that long before quitting from the menu. A save costs about 5 M instructions, ~50 ms, in qsim.
-     Unverified: whether the core keeps running while the Pocket menu is
-     open.
-   * Checked in the simulator and in QEMU: walk, wait, `kill -9`, reload.
-     The character is back where they stopped.
-7. **Text**: done. Checked under QEMU: newlib (`_MB_CAPABLE`) accepts
-   `setlocale(LC_CTYPE, "C.UTF-8")`, and `mbstowcs` decodes "Dúnadan" and
-   "—" correctly.
-
 ## 7. Testing
 
 * `make test`: unit tests for the gesture engine and mappings, and for the
@@ -351,14 +265,10 @@ to get it onto the Pocket, roughly in order, with the main risks:
 * `POCKET_SCRIPT=file ./pocketangband`: scripted button input with
   screenshots, for repeatable UI checks. `POCKET_HEADLESS=1` runs it without
   a window. See the README for the script format.
-* `make qemu-run SCRIPT=file`: the same script on the RISC-V build in
-  QEMU's `virt` machine with 64 MB, like the Pocket.
-  * `hal-qemu.c` mirrors the Pocket HAL. QEMU's `-device loader` places
-    `game.pak` and the save image at fixed RAM addresses. The Pocket
-    reads them through the bridge instead; that part is not emulated.
-  * Semihosting provides the script, screenshots and save write-back.
-  * Checked so far: boot, character creation, the town, descending, the
-    autosave surviving `kill -9`, and reloading.
+* The Pocket build in qsim (§6), with `QSIM_INPUT` button scripts and
+  `QSIM_FLIPLOG`, for timing and for checking the real RISC-V binary.
+* On the Pocket itself, for anything qsim cannot show: feel, timing and
+  saving to the SD card.
 
 ## 8. Licensing
 
@@ -378,9 +288,7 @@ under the Angband licence: free of charge, not for profit. Consequences:
   GPL, outside the Angband licence. So the Pocket build uses only fonts
   drawn for this project: `font_4x8` (3x5 glyphs, the terminal), and
   `font_6x8` and `font_11x16` (5x7 glyphs at 1x and 2x: map zooms 1 and
-  2, the wheel, the on-screen keyboard). Angband's `font_5x8`, `font_8x12`
-  and `font_12x24` remain for the 400x360 builds (desktop and
-  openfpga-litex), which link no Apache-2.0 code.
+  2, the wheel, the on-screen keyboard). No build uses Angband's fonts.
 * **Notices.** `make ofos` copies `LICENSE`, `LICENSE-GPL2`, Angband's
   copying.rst, the SDK's LICENSE and NOTICE and musl's COPYRIGHT to
   `Assets/angband/common/licenses/` on the SD card, plus `RUNTIME.txt`
@@ -405,4 +313,32 @@ ZIP; the most careful added notices, pinned versions and checksums, as
 `RUNTIME.txt` does here. Asking the maintainers remains the only way to a
 definite answer.
 
-openfpga-litex is MIT licensed.
+## 9. Roadmap
+
+1. **Save size.** One save slot holds 256 KB; saves are 45-70 KB so far,
+   but Angband's savefile grows with the level size and the player's
+   knowledge. If it outgrows a slot, split the image across slots 10-13
+   (each its own `.sav`) or compress it.
+2. **A custom tileset**, drawn for the Pocket's screen. It would plug into
+   the same path as the bundled sets: a sheet plus `graf`/`flvr`/`xtra`
+   prefs in a directory of `lib/tiles`, an entry in `list.txt`, and the
+   directory added to `KEEP` in `tools/mktiles.py`; a zoom level in
+   `pocket-term.c` picks it. Things to decide:
+   * **Size.** 16x16 fits the screen best (16x13 grids visible); 8x8
+     shows the most map. Any size that divides into 4x8 cells works
+     without scaling.
+   * **Coverage.** Adam Bolt's prefs map about 670 monster lines, 230
+     object kinds, 310 flavours, 140 traps, 60 terrain lines and 75 spell
+     effects. A new set can start as a copy of Adam Bolt's sheet and prefs
+     (which may be modified and used for any purpose) and replace tiles
+     gradually, or reuse Adam Bolt's for anything not yet drawn.
+   * **Contrast.** Tiles that read well at 16x16 on a 3.5" screen: strong
+     silhouettes, and lit/unlit floor that stay distinct.
+   * **Licence.** Our own art can be licensed freely; say so in `LICENSE`
+     and ship the notice with the build.
+3. **Remember the map view** (text zoom or tileset) across restarts, for
+   example as a pref under `/user`.
+4. **Docked keyboard input** through `of_input_keyboard_state`, so the
+   Pocket dock's USB keyboard works as in desktop Angband.
+5. **Before a release**: the openfpgaOS runtime question in §8, the
+   author name in `core.json` (now "PocketAngband"), and release notes.

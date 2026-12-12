@@ -1,5 +1,5 @@
 /*
- * script.h - scripted button input, shared by the simulator and QEMU HALs.
+ * script.h - scripted button input, used by the simulator.
  *
  * Script lines: "<buttons> <ms>" holds the named buttons (comma separated,
  * e.g. "a", "l,up", "none") for that long; "shot <file>" saves a

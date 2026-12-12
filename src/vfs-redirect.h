@@ -15,13 +15,7 @@
 #include <string.h>
 #include <fcntl.h>
 #include <unistd.h>
-#ifdef __NEWLIB__
-/* newlib has no directory API, and z-file.c's own #include <dirent.h> would
- * hit an #error: mark it as already included. The VFS supplies the API. */
-# define _DIRENT_H_
-#else
-# include <dirent.h>
-#endif
+#include <dirent.h>
 #include <sys/types.h>
 #include <sys/stat.h>
 

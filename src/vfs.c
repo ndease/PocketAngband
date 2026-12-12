@@ -364,7 +364,7 @@ static int c_seek(void *c, cookie_off_t *off, int whence)
 }
 static int c_close(void *c) { return h_close(c); }
 #else
-/* funopen(): macOS/BSD and newlib. */
+/* funopen(): macOS/BSD. */
 static int c_read(void *c, char *b, int n) { return (int)h_read(c, b, (size_t)n); }
 static int c_write(void *c, const char *b, int n) { return (int)h_write(c, b, (size_t)n); }
 static fpos_t c_seek(void *c, fpos_t off, int whence) { return h_seek(c, (long)off, whence); }

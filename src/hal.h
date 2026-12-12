@@ -1,10 +1,9 @@
 /*
  * hal.h - hardware abstraction layer for PocketAngband.
  *
- * Three implementations exist:
+ * Two implementations exist:
  *   hal-sdl.c    desktop simulator (SDL2): window, keyboard and gamepad
- *   hal-qemu.c   the RISC-V build under QEMU: scripted input, screenshots
- *   hal-pocket.c Analogue Pocket via the openfpga-litex RISC-V SoC
+ *   hal-ofos.c   the Analogue Pocket, as a program on openfpgaOS
  *
  * Everything above this layer (renderer, controls, Angband frontend) is
  * shared, so the control scheme can be developed and tested on a desktop.
@@ -16,24 +15,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/*
- * Output resolution. 400x360 is exactly 1/4 of the Pocket panel
- * (1600x1440) in each axis, so the scaler can use a clean 4x integer scale.
- * POCKET_SCREEN_320 (make SCREEN=320) is a prototype of openfpgaOS's fixed
- * 320x240 mode, to judge whether 80 columns stay readable at that size.
- */
-#ifdef POCKET_SCREEN_320
+/* Output resolution: openfpgaOS's 320x240 video mode. */
 #define POCKET_FB_W 320
 #define POCKET_FB_H 240
-#else
-#define POCKET_FB_W 400
-#define POCKET_FB_H 360
-#endif
 
 /*
- * Button bits. These match the bit layout of the openfpga-litex
- * APF_INPUT CONTn_KEY register so the Pocket HAL can pass it straight
- * through.
+ * Button bits. These match the Pocket's controller key bits (APF CONTn_KEY),
+ * which openfpgaOS's OF_BTN_* also use, so the Pocket HAL can pass them
+ * straight through.
  */
 #define PB_UP     (1u << 0)
 #define PB_DOWN   (1u << 1)

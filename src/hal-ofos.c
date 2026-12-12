@@ -4,7 +4,7 @@
  * openfpgaOS (github.com/openfpgaOS) is a prebuilt Pocket core with a small
  * kernel: apps are static ELFs linked against its bundled musl, and reach
  * video, input and files through the SDK's of_*.h wrappers or plain POSIX
- * calls. Built with POCKET_SCREEN_320 (its video mode is 320x240).
+ * calls. Its video mode is 320x240, as POCKET_FB_W/H say.
  *
  * Storage follows the SDK's conventions:
  *  - the game data archive is an ordinary data file (instance slot 4),
@@ -25,10 +25,6 @@
 
 #include "hal.h"
 #include "vfs.h"
-
-#ifndef POCKET_SCREEN_320
-#error "openfpgaOS shows 320x240: build with POCKET_SCREEN_320"
-#endif
 
 /* File names from the instance JSON (pkg/openfpgaos); 23 characters max. */
 #define GAME_DATA_FILE "pocketangband.pak"

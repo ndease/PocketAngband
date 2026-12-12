@@ -1,10 +1,9 @@
 /*
  * pocket-term.c - Angband terminal for the Analogue Pocket.
  *
- * Renders Angband's 80x29 text terminal into an RGB565 buffer, leaving a
- * hint bar at the bottom of the frame: 5x12 cells (the 5x8 X11 font with
- * extra leading) on 400x360, or 4x8 cells (a 3x5 font) on the 320x240
- * prototype. See pocket.h.
+ * Renders Angband's 80x29 text terminal into a 320x240 RGB565 buffer in
+ * 4x8 cells (a 3x5 font), leaving a hint bar at the bottom of the frame.
+ * See pocket.h.
  *
  * Map zoom: the 80-column text is small on a 3.5" screen, so the dungeon
  * map can be drawn with Angband's tile multipliers (tile_width/height).
@@ -13,7 +12,7 @@
  * this way while no menu has saved the screen (screen_save_depth == 0), so
  * menus and text screens drawn over the map still use the normal font.
  *
- * Tiles: on 320x240, the last zoom levels switch Angband to one of its
+ * Tiles: the last zoom levels switch Angband to one of its
  * tilesets (use_graphics). The prefs then give map grids attr/char pairs
  * with the high bit set, naming a tile's row and column in the sheet, and
  * Angband sends them to the pict hook with the terrain underneath (ta/tc).
@@ -52,17 +51,11 @@ struct zoom_level {
 };
 
 static const struct zoom_level zooms[] = {
-#ifdef POCKET_SCREEN_320
 	{ 1, 1, &font_4x8 },          /* 4x8 tiles */
 	{ 2, 1, &font_6x8 },          /* 8x8 tiles */
 	{ 3, 2, &font_11x16 },        /* 12x16 tiles */
 	{ 2, 1, &font_6x8, 1 },       /* Original Tiles, 8x8 */
 	{ 4, 2, &font_11x16, 2 },     /* Adam Bolt's tiles, 16x16 */
-#else
-	{ 1, 1, &font_5x8 },   /* whole level width at a glance, 5x12 tiles */
-	{ 3, 1, &font_8x12 },  /* 15x12 tiles */
-	{ 4, 2, &font_12x24 }, /* 20x24 tiles */
-#endif
 };
 #define N_ZOOMS ((int)(sizeof(zooms) / sizeof(zooms[0])))
 static int zoom = 1;

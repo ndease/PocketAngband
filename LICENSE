@@ -23,11 +23,8 @@ and the build files). Other parts keep their own terms:
   tools/mktiles.py: Adam Bolt's 16x16 tiles, which "may be redistributed
   and used for any purpose, with or without modification", and the
   original 8x8 tiles, under Angband's terms.
-* src/fonts/font_5x8.c, font_8x12.c and font_12x24.c are converted from
-  Angband's lib/fonts. Angband lists its fonts as released under the GPL,
-  so these three are GPL v2 only. They are used by the 400x360 builds
-  only, never by the openfpgaOS (Pocket) build. font_4x8.c, font_6x8.c and
-  font_11x16.c are drawn for this project and fall under the terms above.
+* The fonts in src/fonts are drawn for this project and fall under the
+  terms above. (Angband's own fonts are GPL-only; no build uses them.)
 * The openfpgaOS build links code from the openfpgaOS SDK (Apache-2.0)
   and its musl libc (MIT). Because Apache-2.0 is not compatible with
   GPL v2, that build is distributed under the Angband licence, together

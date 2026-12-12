@@ -3,9 +3,8 @@
 #   make            build the desktop simulator (needs SDL2)
 #   make run        build and run the simulator
 #   make test       run the unit tests (controls, file system)
-#   make fonts      regenerate src/fonts/*.c from Angband's .fon files
-#
-# The Pocket (RISC-V / openfpga-litex) build is described in docs/DESIGN.md.
+#   make fonts      regenerate src/fonts/*.c
+#   make ofos       the Pocket build: an SD card tree for openfpgaOS
 
 ANGBAND  := vendor/angband
 ANGSRC   := $(ANGBAND)/src
@@ -29,24 +28,13 @@ ANG_CFLAGS := $(CFLAGS) -w -I$(ANGSRC) -DBUILD_ID=$(VERSION) \
               -DPRIVATE_USER_PATH='"/user"'
 POCKET_CFLAGS := $(CFLAGS) -I$(ANGSRC) -Isrc $(SDL_CFLAGS)
 
-# The simulator shows openfpgaOS's 320x240 screen, as the Pocket build does.
-# make SCREEN=400 builds pocketangband-400 instead, the 400x360 layout of
-# the earlier openfpga-litex route.
-SCREEN ?= 320
-ifeq ($(SCREEN),400)
-POCKET_OBJDIR := $(BUILD)/pocket-400
-EXE := pocketangband-400
-else
-POCKET_CFLAGS += -DPOCKET_SCREEN_320 -DPOCKET_SCALE=3
-POCKET_OBJDIR := $(BUILD)/pocket-320
+POCKET_OBJDIR := $(BUILD)/pocket
 EXE := pocketangband
-endif
 
 ANG_OBJS := $(addprefix $(BUILD)/angband/,$(ANG_LIST))
 POCKET_SRCS := src/pocket-main.c src/pocket-term.c src/pocket-input.c \
                src/controls.c src/vfs.c src/script.c src/hal-sdl.c \
-               src/fonts/font_4x8.c src/fonts/font_6x8.c src/fonts/font_11x16.c \
-               src/fonts/font_5x8.c src/fonts/font_8x12.c src/fonts/font_12x24.c
+               src/fonts/font_4x8.c src/fonts/font_6x8.c src/fonts/font_11x16.c
 POCKET_OBJS := $(patsubst src/%.c,$(POCKET_OBJDIR)/%.o,$(POCKET_SRCS))
 
 # The game data archive: the part of Angband's lib/ the game reads.
@@ -98,115 +86,11 @@ $(BUILD)/test_controls: tests/test_controls.c src/controls.c src/controls.h src/
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -Isrc -o $@ tests/test_controls.c src/controls.c
 
-# Angband's own fonts (GPL v2 only, 400x360 builds), then ours (see LICENSE).
-FONTS := 5x8 8x12 12x24
+# Our fonts, drawn for this project (see LICENSE).
 fonts:
-	@for f in $(FONTS); do \
-		python3 -I tools/fon2c.py $(ANGBAND)/lib/fonts/$${f}x.fon font_$$f > src/fonts/font_$$f.c; \
-	done
 	python3 -I tools/mkfont4x8.py > src/fonts/font_4x8.c
 	python3 -I tools/mkfont6x8.py 1 > src/fonts/font_6x8.c
 	python3 -I tools/mkfont6x8.py 2 > src/fonts/font_11x16.c
-
-# --- RISC-V builds: QEMU and the Pocket --------------------------------------
-#
-#   make qemu                 build/rv/qemu.elf, for QEMU's "virt" machine
-#   make qemu-run             run it headless; SCRIPT=file drives the buttons,
-#                             ARGS=-n starts a new character
-#   make pocket               build/pocket-sd/: the program, game data and
-#                             data.json laid out as on the SD card
-#
-# Both use the Pocket's CPU target and newlib, and share every object except
-# the HAL. The toolchain is the xPack riscv-none-elf-gcc unpacked into
-# toolchain/riscv (not in git; see README).
-
-RISCV_PREFIX ?= toolchain/riscv/bin/riscv-none-elf-
-RV_CC     := $(RISCV_PREFIX)gcc
-RV_ARCH   := -march=rv32imafdc_zicsr_zifencei -mabi=ilp32d -mcmodel=medany
-RV_CFLAGS := -O2 -g $(WARN) -std=c99 -D_DEFAULT_SOURCE $(RV_ARCH) \
-             -ffunction-sections -fdata-sections
-RV_ANG_CFLAGS := $(RV_CFLAGS) -w -I$(ANGSRC) -DBUILD_ID=$(VERSION) \
-                 -DPRIVATE_USER_PATH='"/user"'
-RV_LDFLAGS := $(RV_ARCH) -nostartfiles -Lsrc/rv -Wl,--gc-sections \
-              -Wl,--no-warn-rwx-segments
-RV_DIR    := $(BUILD)/rv
-RV_COMMON := src/pocket-main.c src/pocket-term.c src/pocket-input.c \
-             src/controls.c src/vfs.c src/newlib-stubs.c \
-             src/fonts/font_5x8.c src/fonts/font_8x12.c src/fonts/font_12x24.c
-RV_OBJS   := $(addprefix $(RV_DIR)/angband/,$(ANG_LIST)) \
-             $(patsubst src/%.c,$(RV_DIR)/pocket/%.o,$(RV_COMMON)) \
-             $(RV_DIR)/pocket/rv/start.o
-
-$(RV_DIR)/angband/z-file.o: RV_EXTRA := -include src/vfs-redirect.h -Isrc
-$(RV_DIR)/angband/z-file.o: src/vfs-redirect.h src/vfs.h
-
-$(RV_DIR)/angband/%.o: $(ANGSRC)/%.c
-	@mkdir -p $(dir $@)
-	@echo "  RV  $<"
-	@$(RV_CC) $(RV_ANG_CFLAGS) $(RV_EXTRA) -c -o $@ $<
-
-$(RV_DIR)/pocket/%.o: src/%.c src/*.h
-	@mkdir -p $(dir $@)
-	$(RV_CC) $(RV_CFLAGS) -I$(ANGSRC) -Isrc -c -o $@ $<
-
-$(RV_DIR)/pocket/rv/start.o: src/rv/start.S
-	@mkdir -p $(dir $@)
-	$(RV_CC) $(RV_ARCH) -c -o $@ $<
-
-# QEMU: files, screenshots and the button script go through semihosting.
-QEMU_ELF  := $(RV_DIR)/qemu.elf
-QEMU_OBJS := $(RV_OBJS) $(RV_DIR)/pocket/script.o $(RV_DIR)/pocket/hal-qemu.o
-
-qemu: $(QEMU_ELF) $(PAK)
-
-$(QEMU_ELF): $(QEMU_OBJS) src/rv/qemu.ld src/rv/sections.ld
-	$(RV_CC) $(RV_LDFLAGS) -specs=semihost.specs -T qemu.ld \
-		-o $@ $(QEMU_OBJS) -lm
-	@$(RISCV_PREFIX)size $@
-
-comma := ,
-QEMU_SAVE ?= run/qemu-save.pak
-QEMU_ARGS = -machine virt -m 64M -bios none -nographic -monitor none \
-	-serial none -kernel $(QEMU_ELF) \
-	-device loader,file=$(PAK),addr=0x83000000,force-raw=on \
-	$(if $(wildcard $(QEMU_SAVE)),-device loader$(comma)file=$(QEMU_SAVE)$(comma)addr=0x83800000$(comma)force-raw=on) \
-	-semihosting-config enable=on,target=native,arg=pocketangband$(foreach a,$(ARGS),$(comma)arg=$(a))$(if $(SCRIPT),$(comma)arg=script=$(SCRIPT))$(comma)arg=save=$(QEMU_SAVE)
-
-qemu-run: qemu
-	@mkdir -p run
-	qemu-system-riscv32 $(QEMU_ARGS)
-
-# Pocket: an SD card tree to copy onto the card's root. The program is the
-# raw image the core copies to 0x40000000; pkg/data.json defines the slots.
-# The core itself (core.json, video.json, bitstream) comes from the forked
-# openfpga-litex gateware build; see docs/DESIGN.md, "Hardware bring-up".
-POCKET_ELF     := $(RV_DIR)/pocket.elf
-POCKET_OBJS    := $(RV_OBJS) $(RV_DIR)/pocket/hal-pocket.o \
-                  $(RV_DIR)/pocket/rv/pocket-syscalls.o
-POCKET_CORE_ID ?= PocketAngband.Angband
-POCKET_SD      := $(BUILD)/pocket-sd
-POCKET_ASSETS  := $(POCKET_SD)/Assets/riscv/$(POCKET_CORE_ID)
-
-pocket: $(POCKET_ASSETS)/pocketangband.bin $(POCKET_ASSETS)/pocketangband.pak \
-        $(POCKET_SD)/Cores/$(POCKET_CORE_ID)/data.json
-	@find $(POCKET_SD) -type f | sort
-
-$(POCKET_ELF): $(POCKET_OBJS) src/rv/pocket.ld src/rv/sections.ld
-	$(RV_CC) $(RV_LDFLAGS) -specs=nosys.specs -T pocket.ld \
-		-Wl,-Map,$@.map -o $@ $(POCKET_OBJS) -lm
-	@$(RISCV_PREFIX)size $@
-
-$(POCKET_ASSETS)/pocketangband.bin: $(POCKET_ELF)
-	@mkdir -p $(dir $@)
-	$(RISCV_PREFIX)objcopy -O binary $< $@
-
-$(POCKET_ASSETS)/pocketangband.pak: $(PAK)
-	@mkdir -p $(dir $@)
-	cp $< $@
-
-$(POCKET_SD)/Cores/$(POCKET_CORE_ID)/data.json: pkg/data.json
-	@mkdir -p $(dir $@)
-	cp $< $@
 
 # --- openfpgaOS (github.com/openfpgaOS) ------------------------------------
 #
@@ -215,9 +99,12 @@ $(POCKET_SD)/Cores/$(POCKET_CORE_ID)/data.json: pkg/data.json
 #
 # Apps for openfpgaOS are static ELFs linked against the musl the SDK
 # bundles (rv32imafc/ilp32f), with the SDK's app.ld and of_init.c. The SDK
-# is cloned into toolchain/openfpgaSDK (not in git; see README); we use the
-# same xPack compiler as the other RISC-V builds instead of its container.
-# The screen is 320x240 (POCKET_SCREEN_320).
+# is cloned into toolchain/openfpgaSDK (not in git; see README). We use the
+# xPack riscv-none-elf-gcc, unpacked into toolchain/riscv, instead of the
+# SDK's container build.
+
+RISCV_PREFIX ?= toolchain/riscv/bin/riscv-none-elf-
+RV_CC     := $(RISCV_PREFIX)gcc
 
 OF_SDK_ROOT ?= toolchain/openfpgaSDK
 OF_SDK    := $(OF_SDK_ROOT)/src/sdk
@@ -230,7 +117,7 @@ OF_CFLAGS := -O2 -g $(OF_LTO) $(WARN) -std=c99 -D_GNU_SOURCE $(OF_ARCH) \
              -ffunction-sections -fdata-sections \
              -fno-tree-loop-distribute-patterns \
              -nostdinc -I$(OF_SDK)/include -isystem $(OF_SDK)/musl/include \
-             -DPOCKET_SCREEN_320 -DPOCKET_FOPENCOOKIE
+             -DPOCKET_FOPENCOOKIE
 # -DNDEBUG drops Angband's assert()s, as its own 3DS and DS builds do: two
 # bounds checks in every square() lookup are a large part of a turn here.
 OF_ANG_CFLAGS := $(OF_CFLAGS) -w -I$(ANGSRC) -DBUILD_ID=$(VERSION) \
@@ -318,6 +205,6 @@ ofos: $(OF_ELF) $(PAK) pkg/openfpgaos/instance.json
 	@find $(OF_SD) -type f | sort
 
 clean:
-	rm -rf $(BUILD) pocketangband pocketangband-400
+	rm -rf $(BUILD) pocketangband
 
-.PHONY: all run test fonts clean qemu qemu-run pocket ofos
+.PHONY: all run test fonts clean ofos

@@ -232,6 +232,10 @@ static void run_action(const struct action *a)
 		send_key(ESCAPE);
 		return;
 	}
+	/* Look and target from the wheel enter the LOOK context, as the
+	 * buttons do (PK_I_LOOK_MODE, PK_I_TARGET_MODE). */
+	if (a->nkeys == 1 && (a->keys[0] == 'l' || a->keys[0] == '*'))
+		target_mode = true;
 	send_keys(a->keys, a->nkeys);
 }
 
@@ -740,8 +744,7 @@ static void draw_hint_bar(uint16_t *fb)
 static void draw_wheel(uint16_t *fb)
 {
 	/* Three columns of cells, as wide as the screen allows. */
-	const int gap = 4, cw = POCKET_FB_W >= 400 ? 118 : 98;
-	const int ch = POCKET_FB_H >= 360 ? 30 : 24;
+	const int gap = 4, cw = 98, ch = 24;
 	const int w = 3 * cw + 4 * gap, h = 3 * ch + 4 * gap + 14;
 	const int x0 = (POCKET_FB_W - w) / 2, y0 = (POCKET_FB_H - HINT_H - h) / 2;
 	int d;
