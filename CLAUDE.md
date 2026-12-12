@@ -17,23 +17,25 @@ licence" like Angband; the Pocket build ships under the Angband licence,
 not for profit, with only fonts drawn for this project, and licence
 notices on the SD card; the user plans to release).
 
-Done and tested off-hardware:
-- Desktop simulator (SDL2), full control system, 3 map zoom levels;
-  320x240 by default (3x5 font, `font_4x8.c`); `make SCREEN=400` for the
-  old 400x360 layout.
+Done:
+- **Runs on the Pocket** (openfpgaOS): playable, walking fast after the
+  speed work, saves reach the SD card and reload.
+- Desktop simulator (SDL2), full control system, 3 text map zoom levels
+  plus two tile views (original 8x8, Adam Bolt 16x16; `tools/mktiles.py`,
+  DESIGN.md §3); 320x240 by default (3x5 font, `font_4x8.c`);
+  `make SCREEN=400` for the old 400x360 layout (no tiles).
 - RAM file system (`src/vfs.c`); game data and saves are two `.pak` blobs.
 - Saves: on level change, on quit, and after 5 s idle at the map.
 - `make ofos`: `pocketangband.elf` for openfpgaOS plus an SD card tree
   in `build/ofos-sd/`. Boots to the title screen in the SDK's qsim.
 - openfpga-litex route, kept: QEMU build (`make qemu-run`), `make pocket`.
 
-Never run on real hardware yet. Next steps:
-1. **First Pocket test** of `build/ofos-sd/`: boot, buttons and gesture
-   timing, and above all whether saves reach the SD card and reload.
+Next steps:
+1. **Tiles on the Pocket**: not yet seen on hardware.
 2. **Save size**: one slot is 256 KB; split across slots 10-13 or
    compress if the image outgrows it.
-3. Later: graphical tiles (DESIGN.md §6, item 5), docked keyboard input
-   (`of_input_keyboard_state`).
+3. Later: docked keyboard input (`of_input_keyboard_state`); before a
+   release, the openfpgaOS runtime question in DESIGN.md §8.
 
 The SDK lives in `toolchain/openfpgaSDK` (git-ignored clone; its own
 CLAUDE.md is for SDK/port repos and its container build is not used here).

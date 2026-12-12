@@ -55,9 +55,15 @@ PAK      := $(BUILD)/game.pak
 
 all: $(EXE) $(PAK)
 
-$(PAK): tools/mkpak.py $(shell find $(addprefix $(ANGBAND)/lib/,$(PAK_DIRS)) -type f)
+# Tilesets, converted for the frontend (tools/mktiles.py).
+TILES := $(BUILD)/tiles/list.txt
+
+$(TILES): tools/mktiles.py $(shell find $(ANGBAND)/lib/tiles -type f)
+	python3 -I tools/mktiles.py $(ANGBAND)/lib $(BUILD)/tiles
+
+$(PAK): tools/mkpak.py $(TILES) $(shell find $(addprefix $(ANGBAND)/lib/,$(PAK_DIRS)) -type f)
 	@mkdir -p $(BUILD)
-	python3 -I tools/mkpak.py pack $@ $(ANGBAND)/lib $(PAK_DIRS)
+	python3 -I tools/mkpak.py pack $@ $(ANGBAND)/lib $(PAK_DIRS) tiles=$(BUILD)/tiles
 
 $(EXE): $(ANG_OBJS) $(POCKET_OBJS)
 	$(CC) -o $@ $^ $(SDL_LIBS) -lm

@@ -7,6 +7,7 @@ an APF data slot loads into SDRAM. The save area ("user image") uses the
 same format; see src/vfs.c, which reads both in place.
 
     mkpak.py pack OUT.pak ROOT DIR [DIR ...]   pack ROOT/DIR/** as DIR/**
+                                               (DIR=PATH: pack PATH/** as DIR/**)
     mkpak.py list FILE.pak                     list the entries
     mkpak.py unpack FILE.pak DEST              extract into DEST/
 
@@ -34,12 +35,16 @@ def pad4(n):
 def collect(root, dirs):
     entries = []
     for top in dirs:
-        base = os.path.join(root, top)
+        if "=" in top:
+            top, base = top.split("=", 1)
+        else:
+            base = os.path.join(root, top)
         if not os.path.isdir(base):
             sys.exit(f"mkpak: no such directory {base}")
         for dirpath, dirnames, filenames in os.walk(base):
             dirnames.sort()
-            rel = os.path.relpath(dirpath, root).replace(os.sep, "/")
+            rel = os.path.relpath(dirpath, base).replace(os.sep, "/")
+            rel = top if rel == "." else f"{top}/{rel}"
             entries.append((rel, FLAG_DIR, b""))
             for name in sorted(filenames):
                 if name in SKIP or name.startswith("."):

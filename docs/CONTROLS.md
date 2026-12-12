@@ -28,7 +28,7 @@ Grammar that holds everywhere:
 | R | Fire at nearest |
 | R (hold) | Look at and choose a target |
 | Start | Angband's command menu: **every** command is in there |
-| Select | Cycle map zoom (3 levels) |
+| Select | Cycle the map view: text at 3 zoom levels, then 8x8 and 16x16 tiles |
 | Select (hold) | Full dungeon map |
 
 **L is a shift key.** Hold it to see this layer in the hint bar:

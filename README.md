@@ -25,12 +25,12 @@ reach. The full reference is in [docs/CONTROLS.md](docs/CONTROLS.md).
 
 * ✅ Plays in the **desktop simulator** (SDL2, macOS/Linux), using only
   Pocket buttons, at the Pocket's output resolution.
-* ✅ Control system with unit tests, three map zoom levels, on-screen
-  keyboard and adaptive quick wheel.
-* ⏳ **Hardware**: targets [openfpgaOS](https://github.com/openfpgaOS),
-  a prebuilt RISC-V core for the Pocket, at 320x240. `make ofos` builds a
-  complete SD card tree, which boots to Angband's title screen in the
-  SDK's simulator. **Not yet run on a Pocket.** The earlier
+* ✅ Control system with unit tests, three text map zoom levels and two
+  tile views (Angband's original 8x8 tiles and Adam Bolt's 16x16 tiles),
+  on-screen keyboard and adaptive quick wheel.
+* ✅ **Runs on the Pocket** through [openfpgaOS](https://github.com/openfpgaOS),
+  a prebuilt RISC-V core, at 320x240. `make ofos` builds a complete SD card
+  tree. Saves reach the SD card and reload. The earlier
   [openfpga-litex](https://github.com/agg23/openfpga-litex) route (400x360,
   needs a gateware rebuild in Quartus) is still in the tree. See
   [docs/DESIGN.md §1 and §6](docs/DESIGN.md).
@@ -184,7 +184,7 @@ from a fork of openfpga-litex whose video mode is 400x360 instead of
 ```
 src/controls.[ch]    gesture engine + per-context mappings (pure C, tested)
 src/pocket-input.c   context tracking, smart action, wheel, keyboard, hint bar
-src/pocket-term.c    Angband terminal: renderer and map zoom
+src/pocket-term.c    Angband terminal: renderer, map zoom and tiles
 src/pocket-main.c    entry point, storage mount and save commit
 src/vfs.[ch]         RAM file system Angband runs on (tested)
 src/vfs-redirect.h   points Angband's z-file.c at the RAM file system

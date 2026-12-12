@@ -12,11 +12,20 @@
  * with a larger font, over the whole tile. The map area is only treated
  * this way while no menu has saved the screen (screen_save_depth == 0), so
  * menus and text screens drawn over the map still use the normal font.
+ *
+ * Tiles: on 320x240, the last zoom levels switch Angband to one of its
+ * tilesets (use_graphics). The prefs then give map grids attr/char pairs
+ * with the high bit set, naming a tile's row and column in the sheet, and
+ * Angband sends them to the pict hook with the terrain underneath (ta/tc).
+ * Sheets are converted at build time to raw RGB565 (tools/mktiles.py), at
+ * the size they are drawn, so drawing a tile is a plain keyed copy.
  */
 #include "angband.h"
 #include "game-world.h"
+#include "grafmode.h"
 #include "ui-command.h"
 #include "ui-output.h"
+#include "ui-prefs.h"
 #include "ui-term.h"
 
 #include "hal.h"
@@ -39,13 +48,16 @@ static uint32_t last_present;
 struct zoom_level {
 	int tw, th;                     /* tile_width, tile_height */
 	const struct pocket_font *font; /* font for map glyphs */
+	int graf;                       /* Angband graphics mode, 0 for text */
 };
 
 static const struct zoom_level zooms[] = {
 #ifdef POCKET_SCREEN_320
-	{ 1, 1, &font_4x8 },   /* 4x8 tiles */
-	{ 2, 1, &font_6x8 },   /* 8x8 tiles */
-	{ 3, 2, &font_11x16 }, /* 12x16 tiles */
+	{ 1, 1, &font_4x8 },          /* 4x8 tiles */
+	{ 2, 1, &font_6x8 },          /* 8x8 tiles */
+	{ 3, 2, &font_11x16 },        /* 12x16 tiles */
+	{ 2, 1, &font_6x8, 1 },       /* Original Tiles, 8x8 */
+	{ 4, 2, &font_11x16, 2 },     /* Adam Bolt's tiles, 16x16 */
 #else
 	{ 1, 1, &font_5x8 },   /* whole level width at a glance, 5x12 tiles */
 	{ 3, 1, &font_8x12 },  /* 15x12 tiles */
@@ -60,10 +72,82 @@ int pocket_zoom_level(void)
 	return zoom;
 }
 
+/* The current tile sheet, converted by tools/mktiles.py. */
+static struct {
+	int id;             /* graphics mode it belongs to, 0 for none */
+	int w, h;           /* sheet size in pixels */
+	int tw, th;         /* one tile's size in pixels */
+	uint16_t *px;
+} sheet;
+
+#define TILE_TRANSPARENT 0x0020  /* see tools/mktiles.py */
+
+static bool load_sheet(graphics_mode *mode)
+{
+	char path[1024], name[64];
+	unsigned char head[12];
+	size_t n;
+	ang_file *f;
+
+	mem_free(sheet.px);
+	memset(&sheet, 0, sizeof(sheet));
+	/* "16x16.png" -> "16x16.pkt" */
+	my_strcpy(name, mode->file, sizeof(name));
+	if (strlen(name) > 4) my_strcpy(name + strlen(name) - 4, ".pkt", 5);
+	path_build(path, sizeof(path), mode->path, name);
+	/* Angband's file API: only z-file.c goes through the RAM file system. */
+	f = file_open(path, MODE_READ, FTYPE_RAW);
+	if (!f) return false;
+	if (file_read(f, (char *)head, sizeof(head)) != (int)sizeof(head)
+			|| memcmp(head, "PKTL", 4)) {
+		file_close(f);
+		return false;
+	}
+	sheet.w = head[4] | head[5] << 8;
+	sheet.h = head[6] | head[7] << 8;
+	n = (size_t)sheet.w * sheet.h;
+	sheet.px = mem_alloc(n * sizeof(uint16_t));
+	if (file_read(f, (char *)sheet.px, n * sizeof(uint16_t))
+			!= (int)(n * sizeof(uint16_t))) {
+		file_close(f);
+		mem_free(sheet.px);
+		sheet.px = NULL;
+		return false;
+	}
+	file_close(f);
+	sheet.id = mode->grafID;
+	sheet.tw = mode->cell_width;
+	sheet.th = mode->cell_height;
+	return true;
+}
+
+/* Switch Angband between text and a tileset, as main-sdl2.c does. */
+static void set_graphics(int id)
+{
+	graphics_mode *mode;
+
+	if (id == use_graphics) return;
+	if (id && !graphics_modes) init_graphics_modes();
+	mode = id ? get_graphics_mode((uint8_t)id) : NULL;
+	if (id && (!mode || !load_sheet(mode))) {
+		plog_fmt("Could not load tileset %d.", id);
+		id = GRAPHICS_NONE;
+		mode = NULL;
+	}
+	if (!id) {
+		mem_free(sheet.px);
+		memset(&sheet, 0, sizeof(sheet));
+	}
+	use_graphics = id;
+	current_graphics_mode = mode ? mode : get_graphics_mode(GRAPHICS_NONE);
+	if (character_dungeon) reset_visuals(true);
+}
+
 static void apply_zoom(void)
 {
 	tile_width = (uint8_t)zooms[zoom].tw;
 	tile_height = (uint8_t)zooms[zoom].th;
+	set_graphics(zooms[zoom].graf);
 }
 
 void pocket_zoom_cycle(void)
@@ -161,11 +245,13 @@ static void attr_colors(int a, uint16_t *fg, uint16_t *bg)
 /* --- zoomed map ------------------------------------------------------------ */
 
 /* If (x,y) is in the zoomed map, return the tile's anchor cell. */
-static bool zoomed_map_cell(int x, int y, int *ax, int *ay)
+/* If (x,y) is in the map area, return its tile's anchor cell, whether or
+ * not a menu is open. */
+static bool map_anchor(int x, int y, int *ax, int *ay)
 {
 	int tx, ty;
 
-	if (zoom == 0 || !character_dungeon || screen_save_depth > 0) return false;
+	if (zoom == 0 || !character_dungeon) return false;
 	if (tile_width == 1 && tile_height == 1) return false;
 	if (x < COL_MAP || y < ROW_MAP || y >= Term->hgt - ROW_BOTTOM_MAP)
 		return false;
@@ -177,11 +263,67 @@ static bool zoomed_map_cell(int x, int y, int *ax, int *ay)
 	return true;
 }
 
+static bool zoomed_map_cell(int x, int y, int *ax, int *ay)
+{
+	return screen_save_depth == 0 && map_anchor(x, y, ax, ay);
+}
+
+/* Pixels outside this rectangle of term_fb are left alone by draw_pict. */
+static int clip_x0, clip_y0, clip_x1 = TERM_PX_W, clip_y1 = TERM_PX_H;
+
+/*
+ * Draw the sheet's tile for attr/char pair (a, c) into a w*h box at (x, y)
+ * of term_fb, scaled by nearest neighbour if the sizes differ. Transparent
+ * pixels are skipped when `keyed`, else drawn black.
+ */
+static void draw_pict(int x, int y, int w, int h, int a, wchar_t c, bool keyed)
+{
+	int sx = (c & 0x7F) * sheet.tw, sy = (a & 0x7F) * sheet.th;
+	int i, j;
+
+	if (!sheet.px || sx + sheet.tw > sheet.w || sy + sheet.th > sheet.h) {
+		if (!keyed)
+			for (j = 0; j < h; j++)
+				for (i = 0; i < w; i++)
+					term_fb[(y + j) * TERM_PX_W + x + i] = 0;
+		return;
+	}
+	{
+		int j0 = MAX(0, clip_y0 - y), j1 = MIN(h, clip_y1 - y);
+		int i0 = MAX(0, clip_x0 - x), i1 = MIN(w, clip_x1 - x);
+		for (j = j0; j < j1; j++) {
+			const uint16_t *src = sheet.px
+				+ (sy + j * sheet.th / h) * sheet.w + sx;
+			uint16_t *dst = term_fb + (y + j) * TERM_PX_W + x;
+			for (i = i0; i < i1; i++) {
+				uint16_t p = src[w == sheet.tw ? i : i * sheet.tw / w];
+				if (p != TILE_TRANSPARENT) dst[i] = p;
+				else if (!keyed) dst[i] = 0;
+			}
+		}
+	}
+}
+
+/* A tile pair: terrain (ta, tc) underneath, then what stands on it. */
+static void draw_pict_pair(int x, int y, int w, int h, int a, wchar_t c,
+                           int ta, wchar_t tc)
+{
+	if ((ta & 0x80) && ta != 255) draw_pict(x, y, w, h, ta, tc, false);
+	else draw_pict(x, y, w, h, 0, 0x7F, false);   /* off the sheet: black */
+	if (a != ta || c != tc) draw_pict(x, y, w, h, a, c, true);
+}
+
 static void draw_tile(int ax, int ay)
 {
 	int a = Term->scr->a[ay][ax];
 	wchar_t c = Term->scr->c[ay][ax];
 	uint16_t fg, bg;
+	if ((a & 0x80) && a != 255) {
+		draw_pict_pair(ax * CELL_W, ay * CELL_H, tile_width * CELL_W,
+		               tile_height * CELL_H, a, c, Term->scr->ta[ay][ax],
+		               Term->scr->tc[ay][ax]);
+		return;
+	}
 	attr_colors(a, &fg, &bg);
 	draw_glyph(term_fb, TERM_PX_W, ax * CELL_W, ay * CELL_H,
 	           tile_width * CELL_W, tile_height * CELL_H, zooms[zoom].font,
@@ -198,6 +340,45 @@ static void draw_cell(int x, int y, int a, wchar_t c)
 		/* Padding cells redraw their whole tile from the anchor, which
 		 * also repairs tiles partly covered by a closed menu. */
 		draw_tile(ax, ay);
+		return;
+	}
+	if ((a & 0x80) && sheet.px && map_anchor(x, y, &ax, &ay)) {
+		/*
+		 * A menu is open and Angband is restoring map cells around it.
+		 * It never draws a big tile's padding cells (attr 255), only the
+		 * anchor, so draw the tile over the anchor and those of its
+		 * padding cells the menu doesn't cover, cell by cell.
+		 */
+		int aa = Term->scr->a[ay][ax], cx, cy;
+		for (cy = ay; cy < ay + tile_height && cy < TERM_ROWS; cy++) {
+			for (cx = ax; cx < ax + tile_width && cx < TERM_COLS; cx++) {
+				if ((cx != ax || cy != ay) && Term->scr->a[cy][cx] != 255)
+					continue;
+				clip_x0 = cx * CELL_W;
+				clip_y0 = cy * CELL_H;
+				clip_x1 = clip_x0 + CELL_W;
+				clip_y1 = clip_y0 + CELL_H;
+				if ((aa & 0x80) && aa != 255)
+					draw_pict_pair(ax * CELL_W, ay * CELL_H,
+					               tile_width * CELL_W, tile_height * CELL_H,
+					               aa, Term->scr->c[ay][ax],
+					               Term->scr->ta[ay][ax], Term->scr->tc[ay][ax]);
+				else
+					draw_pict(clip_x0, clip_y0, CELL_W, CELL_H, 0, 0x7F, false);
+			}
+		}
+		clip_x0 = clip_y0 = 0;
+		clip_x1 = TERM_PX_W;
+		clip_y1 = TERM_PX_H;
+		return;
+	}
+	if (a & 0x80) {
+		/* A tile outside the map (an object in a list): shrink it into
+		 * the cell. Padding cells (255) of big tiles are left blank. */
+		if (a == 255)
+			draw_pict(x * CELL_W, y * CELL_H, CELL_W, CELL_H, 0, 0x7F, false);
+		else
+			draw_pict(x * CELL_W, y * CELL_H, CELL_W, CELL_H, a, c, false);
 		return;
 	}
 	attr_colors(a, &fg, &bg);
@@ -287,6 +468,23 @@ static errr term_curs_pocket(int x, int y)
 	return 0;
 }
 
+static errr term_pict_pocket(int x, int y, int n, const int *ap,
+                             const wchar_t *cp, const int *tap,
+                             const wchar_t *tcp)
+{
+	int i, ax, ay;
+	for (i = 0; i < n; i++) {
+		if (zoomed_map_cell(x + i, y, &ax, &ay)) draw_tile(ax, ay);
+		else if (map_anchor(x + i, y, &ax, &ay)) draw_cell(x + i, y, ap[i], cp[i]);
+		else if ((ap[i] & 0x80) && ap[i] != 255)
+			draw_pict_pair((x + i) * CELL_W, y * CELL_H, CELL_W, CELL_H,
+			               ap[i], cp[i], tap[i], tcp[i]);
+		else draw_cell(x + i, y, ap[i], cp[i]);
+	}
+	need_present = true;
+	return 0;
+}
+
 static errr term_wipe_pocket(int x, int y, int n)
 {
 	int i;
@@ -341,6 +539,8 @@ errr init_pocket_term(void)
 	t->curs_hook = term_curs_pocket;
 	t->wipe_hook = term_wipe_pocket;
 	t->text_hook = term_text_pocket;
+	t->pict_hook = term_pict_pocket;
+	t->higher_pict = true;
 	t->data = NULL;
 	Term_activate(t);
 	angband_term[0] = t;

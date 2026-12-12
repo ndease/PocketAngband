@@ -102,6 +102,21 @@ hardware storage path is the one that gets played and tested.
   | 0 | 1×1 (4×8 px) | 3×5 | 66×27 grids |
   | 1 (default) | 2×1 (8×8 px) | 5×7 | 33×27 grids |
   | 2 | 3×2 (12×16 px) | 5×7 at 2× | 22×13 grids |
+  | 3 | 2×1 (8×8 px) | Original Tiles, 8×8 | 33×27 grids |
+  | 4 | 4×2 (16×16 px) | Adam Bolt's tiles, 16×16 | 16×13 grids |
+
+  Levels 3 and 4 switch Angband to a tileset (`use_graphics`, then
+  `reset_visuals`, as `main-sdl2.c` does). The tile prefs give map grids
+  attr/char pairs with the high bit set (the tile's row and column in the
+  sheet), and the term sends those to our pict hook with the terrain
+  underneath: we draw the terrain tile, then the monster or object on it
+  with its transparent pixels skipped. Tiles appearing outside the map, in
+  a menu, are shrunk into one text cell. `tools/mktiles.py` converts each
+  sheet at build time to raw RGB565 at the size it is drawn (a reserved
+  colour marks transparency), so a tile is a plain copy; the sheets add
+  2 MB to the game data (3.4 MB in all). Measured in qsim: a step costs
+  the same as in text (about 4.2 M instructions); switching into a tileset
+  costs about 58 M (0.6 s) while Angband reads the tile prefs.
 
   Zoom applies only while no menu has saved the screen
   (`screen_save_depth == 0`). Menus drawn over the map stay crisp, and a
@@ -238,11 +253,10 @@ To do, on the Pocket:
    (each its own `.sav`), or compress it.
 4. `time()` relies on the kernel's `clock_gettime`; without a clock,
    `hal_unix_time` returns 0 and timestamps fall back to a fixed epoch.
-5. Later: a graphical map with Angband's own tilesets through the term's
-   picture hook (no vendor changes). Adam Bolt's 16x16 tiles (any use) at
-   native size, and the original 8x8 tiles at the 8x8 zoom level. Avoid
-   Shockbolt's tiles: their license does not allow modification and is
-   unclear outside Angband itself.
+5. **Tiles**: done (§3, zoom levels 3 and 4), with Adam Bolt's 16x16 and
+   the original 8x8 tiles through the term's picture hook (no vendor
+   changes). Not yet seen on the Pocket. Avoid Shockbolt's tiles: their
+   license does not allow modification and is unclear outside Angband.
 
 ### openfpga-litex (earlier route)
 
@@ -374,9 +388,10 @@ under the Angband licence: free of charge, not for profit. Consequences:
   openfpgaOS source commit from the SDK's `runtime/MANIFEST`, and SHA-256
   sums of the shipped `os.bin`, `loader.bin` and bitstream. The script
   fails the build if those files don't match the manifest.
-* **Tiles** (DESIGN §6, item 5): Adam Bolt's 16x16 set may be used for any
-  purpose; Gervais 32x32 is CC BY 3.0 (credit needed); the old 8x8 set falls
-  under Angband's terms; Shockbolt's may not be used outside Angband.
+* **Tiles**: the game data ships two of Angband's tilesets, converted:
+  Adam Bolt's 16x16 set (may be used for any purpose) and the original 8x8
+  set (Angband's terms). Of the others, Gervais 32x32 is CC BY 3.0 (credit
+  needed) and Shockbolt's may not be used outside Angband.
 * **Sounds** are CC BY-NC-SA and are not shipped.
 
 The openfpgaOS runtime (`os.bin`, `os25.rbf_r`, `loader.bin`) ships in the
