@@ -120,13 +120,15 @@ This writes `build/ofos-sd/`, laid out like the SD card. Copy its three
 folders onto the card's root, merging with what is there:
 
 ```
-Cores/PocketAngband.Angband/         core JSON (from the SDK's templates),
-                                     os25.rbf_r bitstream, loader.bin
+Cores/ndease.Angband/                core JSON (from the SDK's templates),
+                                     os25.rbf_r bitstream, loader.bin,
+                                     icon.bin (the core's icon)
 Assets/angband/common/               os.bin (kernel), pocketangband.elf,
                                      pocketangband.pak (game data),
                                      licenses/ (all licence notices)
-Assets/angband/PocketAngband.Angband/Angband.json   which file goes in which slot
+Assets/angband/ndease.Angband/Angband.json   which file goes in which slot
 Platforms/angband.json
+Platforms/_images/angband.bin        the library image: the title screen
 ```
 
 The save goes to the core's first save slot (`pocketangband.sav`, at most
@@ -156,6 +158,7 @@ pkg/openfpgaos/      the openfpgaOS instance: data slots (program, data, save)
 tools/mkpak.py       builds, lists and unpacks .pak archives
 tools/mktiles.py     converts Angband's tilesets for the game data
 tools/runtime-provenance.py  records the shipped openfpgaOS runtime
+tools/mkimages.py    draws the Pocket's library image and core icon
 vendor/angband/      Angband 4.2.5, git submodule, unmodified
 ```
 

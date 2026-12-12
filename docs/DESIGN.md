@@ -208,8 +208,17 @@ covered by `tests/test_controls.c`.
 * `make ofos` builds `pocketangband.elf` against the SDK's musl
   (rv32imafc/ilp32f, `-nostdinc`, the SDK's `app.ld` and `of_init.c`) with
   the xPack compiler, and lays out `build/ofos-sd/`: a core of our own
-  (`PocketAngband.Angband`, platform `angband`) from the SDK's JSON
+  (`ndease.Angband`, platform `angband`) from the SDK's JSON
   templates and its prebuilt `os25` bitstream, loader and kernel.
+* `tools/mkimages.py` draws the Pocket's library graphics: the platform
+  image (`Platforms/_images/angband.bin`, 521x165), Angband's title
+  screen redrawn as line art, dark on light like Analogue's own images, and the core icon (`icon.bin`, 36x36), two
+  peaks at Analogue's 2x2 pixel scale. Analogue's "Packaging a Core"
+  page gives the icon's format (16-bit, the value in the upper byte,
+  stored rotated 90° counter-clockwise). The rest was read from other
+  cores' files and checked against one that ships its source PNG: the
+  words are big-endian, and the value is ink (the Pocket shows 255 minus
+  it), so a platform image's file is the negative of what is shown.
 * `hal-ofos.c`: 320x240 RGB565 through `of_video_set_mode`, drawing
   straight into the kernel's back buffer; buttons from `of_input_poll_p0`
   (same bit layout as ours); `of_time_ms`; and files through plain
@@ -340,5 +349,4 @@ definite answer.
    example as a pref under `/user`.
 4. **Docked keyboard input** through `of_input_keyboard_state`, so the
    Pocket dock's USB keyboard works as in desktop Angband.
-5. **Before a release**: the openfpgaOS runtime question in §8, the
-   author name in `core.json` (now "PocketAngband"), and release notes.
+5. **Before a release**: the openfpgaOS runtime question in §8, and release notes.

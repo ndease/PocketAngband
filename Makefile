@@ -160,7 +160,9 @@ $(OF_ELF): $(OF_OBJS) $(OF_SDK)/app.ld
 # bitstream, loader and kernel from the SDK's runtime/. The core's JSON
 # comes from the SDK's templates; only the instance (which files go into
 # which slots) is ours, in pkg/openfpgaos/.
-OF_CORE_ID  ?= PocketAngband.Angband
+OF_AUTHOR   ?= ndease
+OF_URL      ?= https://github.com/ndease/PocketAngband
+OF_CORE_ID  ?= $(OF_AUTHOR).Angband
 OF_PLATFORM ?= angband
 OF_VARIANT  ?= os25
 OF_VERSION  ?= 0.1.0
@@ -169,10 +171,11 @@ OF_COREDIR  := $(OF_SD)/Cores/$(OF_CORE_ID)
 OF_COMMON   := $(OF_SD)/Assets/$(OF_PLATFORM)/common
 OF_TMPL     := $(OF_SDK)/platforms/pocket/templates
 OF_SUBST    := -e 's/{{APP}}/pocketangband/g' -e 's/{{NAME}}/Angband/g' \
-               -e 's/{{SHORT}}/angband/g' -e 's/{{AUTHOR}}/PocketAngband/g' \
+               -e 's/{{SHORT}}/angband/g' -e 's/{{AUTHOR}}/$(OF_AUTHOR)/g' \
                -e 's/{{PLATFORM}}/$(OF_PLATFORM)/g' \
                -e 's/{{BITSTREAM}}/$(OF_VARIANT)/g' \
                -e 's/{{VERSION}}/$(OF_VERSION)/g' \
+               -e 's|"url": ""|"url": "$(OF_URL)"|' \
                -e "s/{{DATE}}/$$(date +%Y-%m-%d)/g" -e "s/{{YEAR}}/$$(date +%Y)/g"
 
 # Licence notices shipped with the build (see LICENSE): Angband's, ours, the
@@ -180,12 +183,15 @@ OF_SUBST    := -e 's/{{APP}}/pocketangband/g' -e 's/{{NAME}}/Angband/g' \
 OF_LICDIR := $(OF_COMMON)/licenses
 
 ofos: $(OF_ELF) $(PAK) pkg/openfpgaos/instance.json
-	@mkdir -p $(OF_COREDIR) $(OF_COMMON) $(OF_SD)/Platforms \
+	@mkdir -p $(OF_COREDIR) $(OF_COMMON) $(OF_SD)/Platforms/_images \
 		$(OF_SD)/Assets/$(OF_PLATFORM)/$(OF_CORE_ID) $(OF_LICDIR)
 	@for j in core data video audio input interact variants; do \
 		sed $(OF_SUBST) $(OF_TMPL)/$$j.json > $(OF_COREDIR)/$$j.json; done
 	@sed $(OF_SUBST) $(OF_TMPL)/platform.json \
 		> $(OF_SD)/Platforms/$(OF_PLATFORM).json
+	python3 -I tools/mkimages.py platform $(ANGBAND)/lib/screens/news.txt \
+		$(OF_SD)/Platforms/_images/$(OF_PLATFORM).bin
+	python3 -I tools/mkimages.py icon $(OF_COREDIR)/icon.bin
 	cp $(OF_RT)/$(OF_VARIANT).rbf_r $(OF_RT)/loader.bin $(OF_COREDIR)/
 	cp $(OF_RT)/os.bin $(OF_COMMON)/
 	cp $(OF_ELF) $(OF_COMMON)/pocketangband.elf
