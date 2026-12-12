@@ -725,16 +725,20 @@ static void draw_hint_bar(uint16_t *fb)
 	default: break;
 	}
 	pk_fill(fb, 0, y, POCKET_FB_W, HINT_H, RGB(16, 16, 24));
-	pk_fill(fb, 0, y, 4 * 5 + 4, HINT_H, chip);
-	pk_text(fb, 2, y + 2, osk_open ? "KEYS" : wheel_open ? "QUIK" :
-	        pk_context_name(ctx), RGB(255, 255, 255), &font_5x8);
-	x = 4 * 5 + 7;
-	pk_text(fb, x, y + 2, text, RGB(220, 220, 200), &font_5x8);
+	pk_fill(fb, 0, y, 4 * UI_FONT.width + 4, HINT_H, chip);
+	pk_text(fb, 2, y + (HINT_H - UI_FONT.height) / 2, osk_open ? "KEYS" :
+	        wheel_open ? "QUIK" : pk_context_name(ctx), RGB(255, 255, 255),
+	        &UI_FONT);
+	x = 4 * UI_FONT.width + 7;
+	pk_text(fb, x, y + (HINT_H - UI_FONT.height) / 2, text,
+	        RGB(220, 220, 200), &UI_FONT);
 }
 
 static void draw_wheel(uint16_t *fb)
 {
-	const int cw = 118, ch = 30, gap = 4;
+	/* Three columns of cells, as wide as the screen allows. */
+	const int gap = 4, cw = POCKET_FB_W >= 400 ? 118 : 98;
+	const int ch = POCKET_FB_H >= 360 ? 30 : 24;
 	const int w = 3 * cw + 4 * gap, h = 3 * ch + 4 * gap + 14;
 	const int x0 = (POCKET_FB_W - w) / 2, y0 = (POCKET_FB_H - HINT_H - h) / 2;
 	int d;
@@ -744,15 +748,16 @@ static void draw_wheel(uint16_t *fb)
 	pk_frame(fb, x0, y0, w, h, RGB(120, 120, 200));
 	strnfmt(title, sizeof(title), "< %s %d/%d >", wheel_page_names[wheel_page],
 	        wheel_page + 1, WHEEL_PAGES);
-	pk_text(fb, x0 + (w - (int)strlen(title) * 5) / 2, y0 + 4, title,
-	        RGB(255, 255, 160), &font_5x8);
+	pk_text(fb, x0 + (w - (int)strlen(title) * UI_FONT.width) / 2, y0 + 4,
+	        title, RGB(255, 255, 160), &UI_FONT);
 
 	for (d = 1; d <= 9; d++) {
 		int col = (d - 1) % 3, row = 2 - (d - 1) / 3;
 		int x = x0 + gap + col * (cw + gap), y = y0 + 14 + gap + row * (ch + gap);
 		uint16_t bg = (d == wheel_sel) ? RGB(60, 60, 140) : RGB(25, 25, 50);
 		if (d == 5) {
-			pk_text(fb, x + (cw - 8 * 8) / 2, y + 9, "+ then A", RGB(140, 140, 160), &font_8x12);
+			pk_text(fb, x + (cw - 8 * 8) / 2, y + (ch - 12) / 2, "+ then A",
+			        RGB(140, 140, 160), &font_8x12);
 			continue;
 		}
 		pk_fill(fb, x, y, cw, ch, bg);
@@ -764,7 +769,7 @@ static void draw_wheel(uint16_t *fb)
 			int len;
 			my_strcpy(buf, wheel[d].label, sizeof(buf));
 			len = (int)strlen(buf);
-			if (len * f->width > cw - 4) f = &font_5x8;
+			if (len * f->width > cw - 4) f = &UI_FONT;
 			if (len * f->width > cw - 4) {
 				len = (cw - 4) / f->width;
 				buf[len] = '\0';

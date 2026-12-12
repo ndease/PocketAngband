@@ -1,9 +1,10 @@
 /*
  * pocket-term.c - Angband terminal for the Analogue Pocket.
  *
- * Renders Angband's 80x29 text terminal into a 400x348 RGB565 buffer using
- * 5x12 cells (the 5x8 X11 font with extra leading), leaving a 12 pixel hint
- * bar at the bottom of the 400x360 frame.
+ * Renders Angband's 80x29 text terminal into an RGB565 buffer, leaving a
+ * hint bar at the bottom of the frame: 5x12 cells (the 5x8 X11 font with
+ * extra leading) on 400x360, or 4x8 cells (a 3x5 font) on the 320x240
+ * prototype. See pocket.h.
  *
  * Map zoom: the 80-column text is small on a 3.5" screen, so the dungeon
  * map can be drawn with Angband's tile multipliers (tile_width/height).
@@ -37,9 +38,15 @@ struct zoom_level {
 };
 
 static const struct zoom_level zooms[] = {
+#ifdef POCKET_SCREEN_320
+	{ 1, 1, &font_4x8 },   /* 4x8 tiles */
+	{ 2, 1, &font_5x8 },   /* 8x8 tiles */
+	{ 3, 2, &font_8x12 },  /* 12x16 tiles */
+#else
 	{ 1, 1, &font_5x8 },   /* whole level width at a glance, 5x12 tiles */
 	{ 3, 1, &font_8x12 },  /* 15x12 tiles */
 	{ 4, 2, &font_12x24 }, /* 20x24 tiles */
+#endif
 };
 #define N_ZOOMS ((int)(sizeof(zooms) / sizeof(zooms[0])))
 static int zoom = 1;
@@ -191,7 +198,7 @@ static void draw_cell(int x, int y, int a, wchar_t c)
 	}
 	attr_colors(a, &fg, &bg);
 	draw_glyph(term_fb, TERM_PX_W, x * CELL_W, y * CELL_H, CELL_W, CELL_H,
-	           &font_5x8, c, fg, bg);
+	           &TERM_FONT, c, fg, bg);
 }
 
 /* --- Angband term hooks ------------------------------------------------- */

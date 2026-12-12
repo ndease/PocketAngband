@@ -10,12 +10,26 @@
 #include "controls.h"
 #include "font.h"
 
-/* Text grid: 5x12 pixel cells give an 80 column terminal on 400 pixels. */
+/*
+ * Text grid: 80x29 either way. On 400x360, 5x12 cells (the 5x8 font with
+ * extra leading) and a 12 pixel hint bar; on 320x240, 4x8 cells (a 3x5
+ * font) and an 8 pixel hint bar.
+ */
+#ifdef POCKET_SCREEN_320
+#define CELL_W 4
+#define CELL_H 8
+#define HINT_H 8
+#define TERM_FONT font_4x8   /* the terminal's text */
+#define UI_FONT font_4x8     /* small overlay text: hint bar, wheel */
+#else
 #define CELL_W 5
 #define CELL_H 12
-#define TERM_COLS (400 / CELL_W)          /* 80 */
-#define HINT_H 12                          /* hint bar at the bottom */
-#define TERM_ROWS ((360 - HINT_H) / CELL_H) /* 29 */
+#define HINT_H 12
+#define TERM_FONT font_5x8
+#define UI_FONT font_5x8
+#endif
+#define TERM_COLS (POCKET_FB_W / CELL_W)              /* 80 */
+#define TERM_ROWS ((POCKET_FB_H - HINT_H) / CELL_H)   /* 29 */
 
 /* --- renderer (pocket-term.c) --- */
 errr init_pocket_term(void);

@@ -342,14 +342,20 @@ static int h_close(struct vhandle *h)
 	return 0;
 }
 
-#if defined(__GLIBC__)
+/* fopencookie(): glibc, and musl (openfpgaOS) with POCKET_FOPENCOOKIE. */
+#if defined(__GLIBC__) || defined(POCKET_FOPENCOOKIE)
+#ifdef __GLIBC__
+typedef off64_t cookie_off_t;
+#else
+typedef off_t cookie_off_t;
+#endif
 static ssize_t c_read(void *c, char *b, size_t n) { return h_read(c, b, n); }
 static ssize_t c_write(void *c, const char *b, size_t n)
 {
 	long r = h_write(c, b, n);
 	return r < 0 ? 0 : r;
 }
-static int c_seek(void *c, off64_t *off, int whence)
+static int c_seek(void *c, cookie_off_t *off, int whence)
 {
 	long r = h_seek(c, (long)*off, whence);
 	if (r < 0) return -1;
@@ -379,7 +385,7 @@ static FILE *open_handle(struct vnode *n, bool rd, bool wr, bool append)
 	h->wr = wr;
 	h->append = append;
 	h->persistent = wr && persist_set && is_under(n->path, persist, true);
-#if defined(__GLIBC__)
+#if defined(__GLIBC__) || defined(POCKET_FOPENCOOKIE)
 	{
 		cookie_io_functions_t io = { c_read, c_write, c_seek, c_close };
 		f = fopencookie(h, rd && wr ? "r+" : wr ? "w" : "r", io);

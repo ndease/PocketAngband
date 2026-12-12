@@ -10,6 +10,7 @@ struct pocket_font {
 	const uint16_t *bits;
 };
 
+extern const struct pocket_font font_4x8;
 extern const struct pocket_font font_5x8;
 extern const struct pocket_font font_8x12;
 extern const struct pocket_font font_12x24;

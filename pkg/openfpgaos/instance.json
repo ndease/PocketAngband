@@ -1,0 +1,11 @@
+{
+    "instance": {
+        "magic": "APF_VER_1",
+        "data_slots": [
+            { "id": 1, "filename": "os.bin" },
+            { "id": 3, "filename": "pocketangband.elf" },
+            { "id": 4, "filename": "pocketangband.pak" },
+            { "id": 10, "filename": "pocketangband.sav" }
+        ]
+    }
+}

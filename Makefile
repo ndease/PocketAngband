@@ -29,13 +29,24 @@ ANG_CFLAGS := $(CFLAGS) -w -I$(ANGSRC) -DBUILD_ID=$(VERSION) \
               -DPRIVATE_USER_PATH='"/user"'
 POCKET_CFLAGS := $(CFLAGS) -I$(ANGSRC) -Isrc $(SDL_CFLAGS)
 
+# make SCREEN=320: prototype of a 320x240 screen (openfpgaOS's video mode),
+# built as a separate pocketangband-320 next to the 400x360 simulator.
+SCREEN ?= 400
+ifeq ($(SCREEN),320)
+POCKET_CFLAGS += -DPOCKET_SCREEN_320 -DPOCKET_SCALE=3
+POCKET_OBJDIR := $(BUILD)/pocket-320
+EXE := pocketangband-320
+else
+POCKET_OBJDIR := $(BUILD)/pocket
+EXE := pocketangband
+endif
+
 ANG_OBJS := $(addprefix $(BUILD)/angband/,$(ANG_LIST))
 POCKET_SRCS := src/pocket-main.c src/pocket-term.c src/pocket-input.c \
                src/controls.c src/vfs.c src/script.c src/hal-sdl.c \
-               src/fonts/font_5x8.c src/fonts/font_8x12.c src/fonts/font_12x24.c
-POCKET_OBJS := $(patsubst src/%.c,$(BUILD)/pocket/%.o,$(POCKET_SRCS))
-
-EXE := pocketangband
+               src/fonts/font_4x8.c src/fonts/font_5x8.c src/fonts/font_8x12.c \
+               src/fonts/font_12x24.c
+POCKET_OBJS := $(patsubst src/%.c,$(POCKET_OBJDIR)/%.o,$(POCKET_SRCS))
 
 # The game data archive: the part of Angband's lib/ the game reads.
 PAK_DIRS := gamedata customize help screens
@@ -60,7 +71,7 @@ $(BUILD)/angband/%.o: $(ANGSRC)/%.c
 	@echo "  CC  $<"
 	@$(CC) $(ANG_CFLAGS) $(ANG_EXTRA) -c -o $@ $<
 
-$(BUILD)/pocket/%.o: src/%.c src/*.h
+$(POCKET_OBJDIR)/%.o: src/%.c src/*.h
 	@mkdir -p $(dir $@)
 	$(CC) $(POCKET_CFLAGS) -c -o $@ $<
 
@@ -186,7 +197,99 @@ $(POCKET_SD)/Cores/$(POCKET_CORE_ID)/data.json: pkg/data.json
 	@mkdir -p $(dir $@)
 	cp $< $@
 
-clean:
-	rm -rf $(BUILD) $(EXE)
+# --- openfpgaOS (github.com/openfpgaOS) ------------------------------------
+#
+#   make ofos                 build/ofos-sd/: an SD card tree for a core of
+#                             our own on the prebuilt openfpgaOS runtime
+#
+# Apps for openfpgaOS are static ELFs linked against the musl the SDK
+# bundles (rv32imafc/ilp32f), with the SDK's app.ld and of_init.c. The SDK
+# is cloned into toolchain/openfpgaSDK (not in git; see README); we use the
+# same xPack compiler as the other RISC-V builds instead of its container.
+# The screen is 320x240 (POCKET_SCREEN_320).
 
-.PHONY: all run test fonts clean qemu qemu-run pocket
+OF_SDK_ROOT ?= toolchain/openfpgaSDK
+OF_SDK    := $(OF_SDK_ROOT)/src/sdk
+OF_RT     := $(OF_SDK_ROOT)/runtime/pocket
+OF_ARCH   := -march=rv32imafc -mabi=ilp32f
+OF_CFLAGS := -O2 -g $(WARN) -std=c99 -D_GNU_SOURCE $(OF_ARCH) \
+             -ffunction-sections -fdata-sections \
+             -fno-tree-loop-distribute-patterns \
+             -nostdinc -I$(OF_SDK)/include -isystem $(OF_SDK)/musl/include \
+             -DPOCKET_SCREEN_320 -DPOCKET_FOPENCOOKIE
+OF_ANG_CFLAGS := $(OF_CFLAGS) -w -I$(ANGSRC) -DBUILD_ID=$(VERSION) \
+                 -DPRIVATE_USER_PATH='"/user"'
+OF_DIR    := $(BUILD)/ofos
+OF_SRCS   := src/pocket-main.c src/pocket-term.c src/pocket-input.c \
+             src/controls.c src/vfs.c src/hal-ofos.c \
+             src/fonts/font_4x8.c src/fonts/font_5x8.c src/fonts/font_8x12.c
+OF_OBJS   := $(addprefix $(OF_DIR)/angband/,$(ANG_LIST)) \
+             $(patsubst src/%.c,$(OF_DIR)/pocket/%.o,$(OF_SRCS)) \
+             $(OF_DIR)/sdk/of_init.o
+OF_CRT    := $(addprefix $(OF_SDK)/musl/lib/,crt1.o crti.o crtn.o)
+OF_ELF    := $(OF_DIR)/pocketangband.elf
+
+$(OF_DIR)/angband/z-file.o: OF_EXTRA := -include src/vfs-redirect.h -Isrc
+$(OF_DIR)/angband/z-file.o: src/vfs-redirect.h src/vfs.h
+
+$(OF_DIR)/angband/%.o: $(ANGSRC)/%.c
+	@mkdir -p $(dir $@)
+	@echo "  OF  $<"
+	@$(RV_CC) $(OF_ANG_CFLAGS) $(OF_EXTRA) -c -o $@ $<
+
+$(OF_DIR)/pocket/%.o: src/%.c src/*.h
+	@mkdir -p $(dir $@)
+	$(RV_CC) $(OF_CFLAGS) -I$(ANGSRC) -Isrc -c -o $@ $<
+
+$(OF_DIR)/sdk/of_init.o: $(OF_SDK)/of_init.c
+	@mkdir -p $(dir $@)
+	$(RV_CC) $(OF_CFLAGS) -c -o $@ $<
+
+$(OF_ELF): $(OF_OBJS) $(OF_SDK)/app.ld
+	$(RV_CC) $(OF_ARCH) -nostdlib -static -T $(OF_SDK)/app.ld \
+		-L$(OF_SDK)/musl/lib -Wl,--gc-sections -Wl,--no-warn-rwx-segments \
+		-Wl,-Map,$@.map -o $@ $(OF_CRT) $(OF_OBJS) \
+		-Wl,--start-group -lc -lm \
+		$(shell $(RV_CC) $(OF_ARCH) -print-libgcc-file-name) -Wl,--end-group
+	@$(RISCV_PREFIX)size $@
+
+# The SD card tree: our own core (Cores/) wrapping openfpgaOS's prebuilt
+# bitstream, loader and kernel from the SDK's runtime/. The core's JSON
+# comes from the SDK's templates; only the instance (which files go into
+# which slots) is ours, in pkg/openfpgaos/.
+OF_CORE_ID  ?= PocketAngband.Angband
+OF_PLATFORM ?= angband
+OF_VARIANT  ?= os25
+OF_VERSION  ?= 0.1.0
+OF_SD       := $(BUILD)/ofos-sd
+OF_COREDIR  := $(OF_SD)/Cores/$(OF_CORE_ID)
+OF_COMMON   := $(OF_SD)/Assets/$(OF_PLATFORM)/common
+OF_TMPL     := $(OF_SDK)/platforms/pocket/templates
+OF_SUBST    := -e 's/{{APP}}/pocketangband/g' -e 's/{{NAME}}/Angband/g' \
+               -e 's/{{SHORT}}/angband/g' -e 's/{{AUTHOR}}/PocketAngband/g' \
+               -e 's/{{PLATFORM}}/$(OF_PLATFORM)/g' \
+               -e 's/{{BITSTREAM}}/$(OF_VARIANT)/g' \
+               -e 's/{{VERSION}}/$(OF_VERSION)/g' \
+               -e "s/{{DATE}}/$$(date +%Y-%m-%d)/g" -e "s/{{YEAR}}/$$(date +%Y)/g"
+
+ofos: $(OF_ELF) $(PAK) pkg/openfpgaos/instance.json
+	@mkdir -p $(OF_COREDIR) $(OF_COMMON) $(OF_SD)/Platforms \
+		$(OF_SD)/Assets/$(OF_PLATFORM)/$(OF_CORE_ID)
+	@for j in core data video audio input interact variants; do \
+		sed $(OF_SUBST) $(OF_TMPL)/$$j.json > $(OF_COREDIR)/$$j.json; done
+	@sed $(OF_SUBST) $(OF_TMPL)/platform.json \
+		> $(OF_SD)/Platforms/$(OF_PLATFORM).json
+	cp $(OF_RT)/$(OF_VARIANT).rbf_r $(OF_RT)/loader.bin $(OF_COREDIR)/
+	cp $(OF_RT)/os.bin $(OF_COMMON)/
+	cp $(OF_ELF) $(OF_COMMON)/pocketangband.elf
+	cp $(PAK) $(OF_COMMON)/pocketangband.pak
+	cp pkg/openfpgaos/instance.json \
+		$(OF_SD)/Assets/$(OF_PLATFORM)/$(OF_CORE_ID)/Angband.json
+	@python3 -I -c 'import json,sys; [json.load(open(f)) for f in sys.argv[1:]]' \
+		$$(find $(OF_SD) -name '*.json')
+	@find $(OF_SD) -type f | sort
+
+clean:
+	rm -rf $(BUILD) pocketangband pocketangband-320
+
+.PHONY: all run test fonts clean qemu qemu-run pocket ofos

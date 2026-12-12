@@ -12,7 +12,8 @@ needs a CPU to run on. Options considered:
 |---|---|
 | Port to a console that already has a Pocket core (GBA, SNES, ...) | Too little RAM. Angband needs about 9 MB of heap (measured below), and a GBA has 288 KB. |
 | A PC core (ao486) running DOS Angband | Does not fit the Pocket's Cyclone V. A keyboard-era UI would also remain. |
-| **RISC-V soft CPU SoC: [openfpga-litex](https://github.com/agg23/openfpga-litex)** | **Chosen.** VexRiscv rv32imafdc at 57 MHz with an FPU, 64 MB SDRAM, an RGB565 framebuffer, Pocket input registers and data-slot file I/O. It has a C toolchain and is MIT licensed. |
+| RISC-V soft CPU SoC: [openfpga-litex](https://github.com/agg23/openfpga-litex) | First choice, now the fallback. VexRiscv rv32imafdc at 57 MHz with an FPU, 64 MB SDRAM, an RGB565 framebuffer, Pocket input registers and data-slot file I/O. MIT licensed. Its stock video is 266x240; our 400x360 needs a gateware rebuild in Quartus (x86-64 Windows/Linux only), and its authors report bridge writes to SD as unreliable. `hal-pocket.c`, `make pocket`. |
+| **[openfpgaOS](https://github.com/openfpgaOS)** | **Chosen (December 2026).** A prebuilt Pocket core: VexiiRiscv rv32imafc at 95 MHz, 64 MB SDRAM, a small kernel, musl, and an SDK. No Quartus needed, and its save slots (10 × 256 KB, nonvolatile) are tested on hardware. The catch is a fixed 320x240 screen: the 80x29 terminal uses 4x8 cells and our own 3x5 font, judged readable in the simulator (`make SCREEN=320`). SDK and core are Apache-2.0 (see §8). `hal-ofos.c`, `make ofos`. |
 
 For comparison, Angband 4.2 already ships Nintendo DS/3DS ports
 (`vendor/angband/src/main-nds.c`) that run on a 67 MHz ARM9. A 57 MHz
@@ -182,6 +183,46 @@ covered by `tests/test_controls.c`.
 
 ## 6. Hardware bring-up (not done yet)
 
+### openfpgaOS (current route)
+
+Done, off hardware:
+
+* `make ofos` builds `pocketangband.elf` against the SDK's musl
+  (rv32imafc/ilp32f, `-nostdinc`, the SDK's `app.ld` and `of_init.c`) with
+  the xPack compiler, and lays out `build/ofos-sd/`: a core of our own
+  (`PocketAngband.Angband`, platform `angband`) from the SDK's JSON
+  templates and its prebuilt `os25` bitstream, loader and kernel.
+* `hal-ofos.c`: 320x240 RGB565 through `of_video_set_mode`, buttons from
+  `of_input_poll_p0` (same bit layout as ours), `of_time_ms`, and files
+  through plain `fopen`: the game data is `pocketangband.pak` in data
+  slot 4, the save `pocketangband.sav` in save slot 10.
+* The RAM file system uses musl's `fopencookie` (`POCKET_FOPENCOOKIE`).
+* In the SDK's simulator `tools/qsim`, the ELF boots, reads the game data
+  through the kernel and shows Angband's title screen after about 0.4 G
+  instructions (a few seconds at 95 MHz). qsim models only what Quake
+  needed, so testing needed two local patches to `env.c`: the
+  `timer_get_us/ms` services, and screenshots of kernel flips in RGB565.
+  qsim has no button input, so play and saving were not tested there.
+
+To do, on the Pocket:
+
+1. Boot, buttons and gesture timing, game-data load time.
+2. **Saving**: does the image reach `Saves/angband/...` on the SD card and
+   load on the next start, including after power-off from the menu?
+3. **Save size**: one slot holds 256 KB. A new character's save is 54 KB,
+   but Angband's savefile grows with the level size and the player's
+   knowledge. If it outgrows a slot, split the image across slots 10-13
+   (each its own `.sav`), or compress it.
+4. `time()` relies on the kernel's `clock_gettime`; without a clock,
+   `hal_unix_time` returns 0 and timestamps fall back to a fixed epoch.
+5. Later: a graphical map with Angband's own tilesets through the term's
+   picture hook (no vendor changes). Adam Bolt's 16x16 tiles (any use) at
+   native size, and the original 8x8 tiles at the 8x8 zoom level. Avoid
+   Shockbolt's tiles: their license does not allow modification and is
+   unclear outside Angband itself.
+
+### openfpga-litex (earlier route)
+
 The game runs today in the desktop simulator. These are the remaining steps
 to get it onto the Pocket, roughly in order, with the main risks:
 
@@ -278,6 +319,20 @@ to get it onto the Pocket, roughly in order, with the main risks:
 
 ## 8. Licensing
 
-Angband 4.2 is GPL v2, and this project is GPL v2 to match. The fonts in
-`src/fonts` are generated from Angband's `lib/fonts`, which derive from the
-public-domain X11 misc-fixed fonts. openfpga-litex is MIT licensed.
+Angband 4.2 may be distributed under either GPL v2 or the "Angband
+licence", which allows copying and distribution "for educational, research,
+and not for profit purposes" with the copyright notice kept, and has no
+copyleft (`vendor/angband/docs/copying.rst`). The fonts in `src/fonts` are
+generated from Angband's `lib/fonts`; `font_4x8.c` is drawn for this
+project.
+
+The openfpgaOS build links Apache-2.0 code from the SDK (`of_init.c` and
+the inline `of_*.h` wrappers) and the SDK's musl (MIT). The FSF considers
+Apache-2.0 incompatible with GPL v2, so a released openfpgaOS build would
+use Angband's other option: distributed free of charge under the Angband
+licence, with the Apache-2.0 notice for the SDK parts and musl's COPYRIGHT.
+That choice, and the license for this project's own code (today GPL v2,
+see LICENSE), are still to be made by the project owner; asking the
+openfpgaOS maintainers how they see GPL-v2-only programs is worthwhile too.
+
+openfpga-litex is MIT licensed.

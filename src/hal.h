@@ -19,9 +19,16 @@
 /*
  * Output resolution. 400x360 is exactly 1/4 of the Pocket panel
  * (1600x1440) in each axis, so the scaler can use a clean 4x integer scale.
+ * POCKET_SCREEN_320 (make SCREEN=320) is a prototype of openfpgaOS's fixed
+ * 320x240 mode, to judge whether 80 columns stay readable at that size.
  */
+#ifdef POCKET_SCREEN_320
+#define POCKET_FB_W 320
+#define POCKET_FB_H 240
+#else
 #define POCKET_FB_W 400
 #define POCKET_FB_H 360
+#endif
 
 /*
  * Button bits. These match the bit layout of the openfpga-litex

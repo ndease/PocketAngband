@@ -27,11 +27,13 @@ reach. The full reference is in [docs/CONTROLS.md](docs/CONTROLS.md).
   Pocket buttons, at the Pocket's output resolution.
 * ✅ Control system with unit tests, three map zoom levels, on-screen
   keyboard and adaptive quick wheel.
-* ⏳ **Hardware**: targets the
-  [openfpga-litex](https://github.com/agg23/openfpga-litex) RISC-V SoC. A
-  draft HAL exists, but the gateware changes, toolchain build, data-slot
-  file layer and saving are still to do. See
-  [docs/DESIGN.md §6](docs/DESIGN.md#6-hardware-bring-up-not-done-yet).
+* ⏳ **Hardware**: targets [openfpgaOS](https://github.com/openfpgaOS),
+  a prebuilt RISC-V core for the Pocket, at 320x240. `make ofos` builds a
+  complete SD card tree, which boots to Angband's title screen in the
+  SDK's simulator. **Not yet run on a Pocket.** The earlier
+  [openfpga-litex](https://github.com/agg23/openfpga-litex) route (400x360,
+  needs a gateware rebuild in Quartus) is still in the tree. See
+  [docs/DESIGN.md §1 and §6](docs/DESIGN.md).
 
 ## Build and run the simulator
 
@@ -53,6 +55,10 @@ quit (Escape), and after 20 seconds idle at the map with unsaved turns. `make` a
 two files stand in for the Pocket's data slots (see "Storage" in
 [docs/DESIGN.md](docs/DESIGN.md)). To look inside a save, run
 `python3 tools/mkpak.py list run/save.pak`.
+
+`make SCREEN=320` builds `pocketangband-320`, a prototype of a 320x240
+screen (the fixed video mode of openfpgaOS): the same 80x29 terminal in
+4x8 cells with a 3x5 font (`tools/mkfont4x8.py`). It uses the same save.
 
 Keyboard (any SDL game controller also works, mapped by button position):
 
@@ -116,7 +122,38 @@ The QEMU build has no screen. It plays a button script (same format as
 below) and writes `shot` screenshots to the host. It saves to
 `run/qemu-save.pak` (`QEMU_SAVE=` to change), and prints heap use on exit.
 
-## Building for the Pocket
+## Building for the Pocket (openfpgaOS)
+
+This needs the xPack toolchain above and a clone of the openfpgaOS SDK,
+which provides the C library (musl), the linker script and the prebuilt
+core (bitstream, loader and kernel):
+
+```bash
+git clone --depth 1 https://github.com/openfpgaOS/openfpgaSDK.git toolchain/openfpgaSDK
+make ofos
+```
+
+This writes `build/ofos-sd/`, laid out like the SD card. Copy its three
+folders onto the card's root, merging with what is there:
+
+```
+Cores/PocketAngband.Angband/         core JSON (from the SDK's templates),
+                                     os25.rbf_r bitstream, loader.bin
+Assets/angband/common/               os.bin (kernel), pocketangband.elf,
+                                     pocketangband.pak (game data)
+Assets/angband/PocketAngband.Angband/Angband.json   which file goes in which slot
+Platforms/angband.json
+```
+
+The save goes to the core's first save slot (`pocketangband.sav`, at most
+256 KB). The SDK's `make` builds inside a container; `make ofos` uses the
+xPack compiler directly with the SDK's flags instead.
+
+To boot it in the SDK's simulator (`tools/qsim`, x86-64 only: on Apple
+Silicon build it with `CC="clang -arch x86_64"` and run under Rosetta),
+see "openfpgaOS" in [docs/DESIGN.md](docs/DESIGN.md).
+
+## Building for openfpga-litex (earlier route)
 
 With the same toolchain:
 
@@ -153,12 +190,15 @@ src/vfs-redirect.h   points Angband's z-file.c at the RAM file system
 src/hal.h            hardware abstraction
 src/hal-sdl.c        desktop simulator
 src/hal-qemu.c       RISC-V build under QEMU (scripted, headless)
-src/hal-pocket.c     Analogue Pocket (openfpga-litex), untested on hardware
+src/hal-ofos.c       Analogue Pocket on openfpgaOS (320x240), untested on hardware
+src/hal-pocket.c     Analogue Pocket on openfpga-litex (400x360), untested on hardware
 src/rv/              RISC-V start-up, linker scripts, Pocket syscalls
-pkg/data.json        the Pocket core's data slots (program, data, save)
+pkg/openfpgaos/      the openfpgaOS instance: data slots (program, data, save)
+pkg/data.json        the openfpga-litex core's data slots
 src/newlib-stubs.c   the few POSIX calls bare-metal newlib lacks
 src/script.[ch]      scripted button input (simulator and QEMU)
-src/fonts/           generated from Angband's lib/fonts (tools/fon2c.py)
+src/fonts/           generated from Angband's lib/fonts (tools/fon2c.py), and
+                     font_4x8.c, our 3x5 font for 320x240 (tools/mkfont4x8.py)
 tools/mkpak.py       builds, lists and unpacks .pak archives
 vendor/angband/      Angband 4.2.5, git submodule, unmodified
 ```

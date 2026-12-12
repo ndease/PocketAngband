@@ -6,45 +6,37 @@ Pocket's 12 buttons. Read `docs/DESIGN.md` for the full picture (architecture,
 storage, controls, measurements, hardware roadmap); `docs/CONTROLS.md` is the
 player's reference.
 
-## State (handoff, December 2026)
+## State (December 2026)
+
+**Platform: openfpgaOS** (github.com/openfpgaOS), chosen over the earlier
+openfpga-litex route: a prebuilt Pocket core (95 MHz RISC-V, musl, SDK),
+so no Quartus, and save slots tested on hardware. The catch is a fixed
+320x240 screen; the user judged the 4x8-cell layout readable. See
+DESIGN.md §1, §6 and §8 (licensing: Apache-2.0 SDK vs GPL-v2 Angband, so
+a release uses the "Angband licence" option, not for profit; the user
+plans to release).
 
 Done and tested off-hardware:
-- Desktop simulator (SDL2), the full control system, 3 map zoom levels.
+- Desktop simulator (SDL2), full control system, 3 map zoom levels;
+  `make SCREEN=320` for the 320x240 layout (3x5 font, `font_4x8.c`).
 - RAM file system (`src/vfs.c`); game data and saves are two `.pak` blobs.
 - Saves: on level change, on quit, and after 20 s idle at the map.
-- RISC-V build (rv32imafdc/ilp32d, newlib) running in QEMU: boot, play,
-  save, `kill -9`, reload all checked.
-- `make pocket`: an SD card tree for the openfpga-litex core
-  (`pocketangband.bin`, `pocketangband.pak`, `pkg/data.json`).
+- `make ofos`: `pocketangband.elf` for openfpgaOS plus an SD card tree
+  in `build/ofos-sd/`. Boots to the title screen in the SDK's qsim.
+- openfpga-litex route, kept: QEMU build (`make qemu-run`), `make pocket`.
 
-Never run on real hardware yet. Next steps, in order:
-1. **Stock-core test build** (no Quartus needed). Planned but not started:
-   - add `make pocket STOCK_VIDEO=1`, which downsamples each 400x360 frame
-     by 2/3 to the stock core's 266x240 (drop every third row and column);
-   - package it for the prebuilt agg23.RISCV 0.1.0 core, with its
-     `data.json` extended by our slots 1 and 2;
-   - write a checklist for the user to run on their Pocket: boot, buttons
-     and gesture timing, game-data load, and above all whether saves
-     reach the SD card.
-2. **Gateware fork for 400x360@60Hz** (needs Quartus Prime Lite on x86-64
-   Linux/Windows). Follow upstream `docs/resolution.md`:
-   - change the PLL in `mf_pllbase` (a pixel clock that divides the CPU
-     clock, CPU under ~60 MHz, SDRAM at 2x CPU);
-   - change `CLOCK_SPEED` and the `add_video_framebuffer` timings and name
-     in `litex/analogue_pocket.py`;
-   - update `video.json`;
-   - run `make` in `litex/`, build in Quartus, and reverse the `.rbf`.
+Never run on real hardware yet. Next steps:
+1. **First Pocket test** of `build/ofos-sd/`: boot, buttons and gesture
+   timing, and above all whether saves reach the SD card and reload.
+2. **Save size**: one slot is 256 KB; split across slots 10-13 or
+   compress if the image outgrows it.
+3. Later: graphical tiles (DESIGN.md §6, item 5), docked keyboard input
+   (`of_input_keyboard_state`).
 
-   If `CPU_HZ` changes, update it in `src/hal-pocket.c`.
-3. **Verify `hal-pocket.c` registers** against the fork's generated
-   `csr.h`. The bridge's "done" convention (`status == 1`) comes from
-   upstream's Rust `File` API.
-
-The main risk is saving. openfpga-litex reports bridge writes to SD as
-unreliable. Our save slot is nonvolatile (the firmware writes it back on
-quit or power-off), and the core only writes into the slot, never creating
-or resizing files. If saving fails on hardware, the fallbacks are listed in
-DESIGN.md §6.
+The SDK lives in `toolchain/openfpgaSDK` (git-ignored clone; its own
+CLAUDE.md is for SDK/port repos and its container build is not used here).
+qsim needed local patches to `tools/qsim/env.c` (timer services, RGB565
+kernel-flip screenshots); they live only in that clone.
 
 ## Ground rules (decided with the user)
 
@@ -63,7 +55,9 @@ git submodule update --init      # Angband
 make && make run                 # simulator (needs SDL2)
 make test                        # control + file-system unit tests
 make qemu-run ARGS=-n SCRIPT=f   # RISC-V build in QEMU (needs qemu + xPack)
-make pocket                      # SD card tree in build/pocket-sd/
+make ofos                        # openfpgaOS SD card tree in build/ofos-sd/
+make SCREEN=320 && ./pocketangband-320   # simulator at openfpgaOS's 320x240
+make pocket                      # openfpga-litex SD card tree (earlier route)
 ```
 
 - **Toolchain:** the xPack `riscv-none-elf-gcc` 15.2 (bundles newlib),
@@ -83,5 +77,5 @@ make pocket                      # SD card tree in build/pocket-sd/
 See README "Layout". The key files:
 - `src/pocket-input.c`: contexts, smart action, wheel, keyboard, autosave.
 - `src/controls.c`: the pure gesture engine, unit tested.
-- `src/hal-*.c`: one per platform (SDL, QEMU, Pocket).
+- `src/hal-*.c`: one per platform (SDL, QEMU, openfpga-litex, openfpgaOS).
 - `src/rv/`: start-up code, linker scripts and Pocket syscalls.
