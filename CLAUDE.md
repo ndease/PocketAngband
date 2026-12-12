@@ -54,6 +54,7 @@ git submodule update --init      # Angband
 make && make run                 # simulator (needs SDL2)
 make test                        # control + file-system unit tests
 make ofos                        # Pocket SD card tree in build/ofos-sd/
+make release                     # that tree, clean, as build/PocketAngband-<ver>.zip
 make fonts                       # regenerate src/fonts/*.c
 ```
 

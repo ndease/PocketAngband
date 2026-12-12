@@ -5,6 +5,7 @@
 #   make test       run the unit tests (controls, file system)
 #   make fonts      regenerate src/fonts/*.c
 #   make ofos       the Pocket build: an SD card tree for openfpgaOS
+#   make release    that tree, rebuilt clean, as a zip for players
 
 ANGBAND  := vendor/angband
 ANGSRC   := $(ANGBAND)/src
@@ -105,6 +106,7 @@ fonts:
 
 RISCV_PREFIX ?= toolchain/riscv/bin/riscv-none-elf-
 RV_CC     := $(RISCV_PREFIX)gcc
+RV_STRIP  := $(RISCV_PREFIX)strip
 
 OF_SDK_ROOT ?= toolchain/openfpgaSDK
 OF_SDK    := $(OF_SDK_ROOT)/src/sdk
@@ -194,7 +196,9 @@ ofos: $(OF_ELF) $(PAK) pkg/openfpgaos/instance.json
 	python3 -I tools/mkimages.py icon $(OF_COREDIR)/icon.bin
 	cp $(OF_RT)/$(OF_VARIANT).rbf_r $(OF_RT)/loader.bin $(OF_COREDIR)/
 	cp $(OF_RT)/os.bin $(OF_COMMON)/
-	cp $(OF_ELF) $(OF_COMMON)/pocketangband.elf
+	@# The card gets the ELF without symbols or debug info (1 MB, not 9.5);
+	@# the loaded bytes are the same. $(OF_ELF) keeps them, for qsim --profile.
+	$(RV_STRIP) -s -o $(OF_COMMON)/pocketangband.elf $(OF_ELF)
 	cp $(PAK) $(OF_COMMON)/pocketangband.pak
 	cp LICENSE $(OF_LICDIR)/PocketAngband-LICENSE.txt
 	cp LICENSE-GPL2 $(OF_LICDIR)/GPL-2.0.txt
@@ -210,7 +214,19 @@ ofos: $(OF_ELF) $(PAK) pkg/openfpgaos/instance.json
 		$$(find $(OF_SD) -name '*.json')
 	@find $(OF_SD) -type f | sort
 
+# A release: the SD card tree laid out from scratch (so nothing stale from
+# earlier builds gets in), zipped for unpacking onto the card's root, with
+# its SHA-256. Set OF_VERSION for the version in core.json and the name.
+OF_RELEASE := $(BUILD)/PocketAngband-$(OF_VERSION).zip
+
+release: $(OF_ELF) $(PAK)
+	rm -rf $(OF_SD)
+	$(MAKE) ofos
+	python3 -I tools/mkrelease.py $(OF_SD) $(OF_RELEASE)
+	@git diff --quiet HEAD -- 2>/dev/null || \
+		echo "warning: uncommitted changes are in this release"
+
 clean:
 	rm -rf $(BUILD) pocketangband
 
-.PHONY: all run test fonts clean ofos
+.PHONY: all run test fonts clean ofos release

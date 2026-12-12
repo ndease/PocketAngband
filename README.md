@@ -135,6 +135,10 @@ The save goes to the core's first save slot (`pocketangband.sav`, at most
 256 KB). The SDK's `make` builds inside a container; `make ofos` uses the
 xPack compiler directly with the SDK's flags instead.
 
+`make release` lays the tree out from scratch and zips it as
+`build/PocketAngband-0.1.0.zip` (set `OF_VERSION` to change the version),
+with a `.sha256` file beside it. Players unzip it onto the card's root.
+
 To boot it in the SDK's simulator (`tools/qsim`, x86-64 only: on Apple
 Silicon build it with `CC="clang -arch x86_64"` and run under Rosetta),
 see "openfpgaOS" in [docs/DESIGN.md](docs/DESIGN.md).
@@ -159,6 +163,7 @@ tools/mkpak.py       builds, lists and unpacks .pak archives
 tools/mktiles.py     converts Angband's tilesets for the game data
 tools/runtime-provenance.py  records the shipped openfpgaOS runtime
 tools/mkimages.py    draws the Pocket's library image and core icon
+tools/mkrelease.py   packs the SD card tree into a release zip
 vendor/angband/      Angband 4.2.5, git submodule, unmodified
 ```
 

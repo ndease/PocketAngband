@@ -210,6 +210,9 @@ covered by `tests/test_controls.c`.
   the xPack compiler, and lays out `build/ofos-sd/`: a core of our own
   (`ndease.Angband`, platform `angband`) from the SDK's JSON
   templates and its prebuilt `os25` bitstream, loader and kernel.
+  The card gets the ELF stripped of symbols and debug info (about 1 MB
+  instead of 9.5 MB; the loaded bytes are identical, qsim shows the same
+  frames, and it runs on the Pocket); `build/ofos/pocketangband.elf` keeps them for profiling.
 * `tools/mkimages.py` draws the Pocket's library graphics: the platform
   image (`Platforms/_images/angband.bin`, 521x165), Angband's title
   screen redrawn as line art, dark on light like Analogue's own images, and the core icon (`icon.bin`, 36x36), two
