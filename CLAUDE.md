@@ -30,11 +30,12 @@ Done:
   in `build/ofos-sd/`. Boots to the title screen in the SDK's qsim.
 - openfpga-litex route, kept: QEMU build (`make qemu-run`), `make pocket`.
 
+Tiles are checked on the Pocket too (both views, menus over them).
+
 Next steps:
-1. **Tiles on the Pocket**: not yet seen on hardware.
-2. **Save size**: one slot is 256 KB; split across slots 10-13 or
+1. **Save size**: one slot is 256 KB; split across slots 10-13 or
    compress if the image outgrows it.
-3. Later: docked keyboard input (`of_input_keyboard_state`); before a
+2. Later: docked keyboard input (`of_input_keyboard_state`); before a
    release, the openfpgaOS runtime question in DESIGN.md §8.
 
 The SDK lives in `toolchain/openfpgaSDK` (git-ignored clone; its own

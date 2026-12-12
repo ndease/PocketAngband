@@ -255,7 +255,7 @@ To do, on the Pocket:
    `hal_unix_time` returns 0 and timestamps fall back to a fixed epoch.
 5. **Tiles**: done (§3, zoom levels 3 and 4), with Adam Bolt's 16x16 and
    the original 8x8 tiles through the term's picture hook (no vendor
-   changes). Not yet seen on the Pocket. Avoid Shockbolt's tiles: their
+   changes). Checked on the Pocket. Avoid Shockbolt's tiles: their
    license does not allow modification and is unclear outside Angband.
 
 ### openfpga-litex (earlier route)
