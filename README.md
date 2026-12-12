@@ -89,6 +89,33 @@ Other variables: `POCKET_DATA` (game data archive, default
 `build/game.pak`), `POCKET_SAVE` (save image, default `run/save.pak`) and
 `POCKET_MEMSTATS=1` (print heap use on exit, macOS only).
 
+## Running the RISC-V build in QEMU
+
+The game can also be built for the Pocket's CPU target (`rv32imafdc`,
+newlib) and run on an emulated RISC-V machine. This tests the code that
+will run on the Pocket, without the hardware. It needs QEMU and the xPack
+RISC-V toolchain:
+
+```bash
+brew install qemu
+```
+
+Download `xpack-riscv-none-elf-gcc-*-darwin-arm64.tar.gz` from
+[xpack-dev-tools/riscv-none-elf-gcc-xpack](https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases)
+and unpack it into `toolchain/`, which git ignores. Then link it:
+
+```bash
+ln -sfn xpack-riscv-none-elf-gcc-15.2.0-1 toolchain/riscv
+```
+
+```bash
+make qemu-run ARGS=-n SCRIPT=demo.txt
+```
+
+The QEMU build has no screen. It plays a button script (same format as
+below) and writes `shot` screenshots to the host. It saves to
+`run/qemu-save.pak` (`QEMU_SAVE=` to change), and prints heap use on exit.
+
 ## Layout
 
 ```
@@ -100,7 +127,11 @@ src/vfs.[ch]         RAM file system Angband runs on (tested)
 src/vfs-redirect.h   points Angband's z-file.c at the RAM file system
 src/hal.h            hardware abstraction
 src/hal-sdl.c        desktop simulator
+src/hal-qemu.c       RISC-V build under QEMU (scripted, headless)
 src/hal-pocket.c     Analogue Pocket (openfpga-litex), untested draft
+src/qemu/            start-up code and linker script for QEMU "virt"
+src/newlib-stubs.c   the few POSIX calls bare-metal newlib lacks
+src/script.[ch]      scripted button input (simulator and QEMU)
 src/fonts/           generated from Angband's lib/fonts (tools/fon2c.py)
 tools/mkpak.py       builds, lists and unpacks .pak archives
 vendor/angband/      Angband 4.2.5, git submodule, unmodified

@@ -172,7 +172,9 @@ covered by `tests/test_controls.c`.
 
 | What | Value |
 |---|---|
-| Live heap while playing (game data plus a level) | about 8.7 MB |
+| Live heap on RISC-V (QEMU, newlib): town / first dungeon level | about 3.2 MB / 4.7 MB |
+| RISC-V program size (text + data + bss) | about 1.8 MB |
+| Live heap in the 64-bit macOS simulator (game data plus a level) | about 8.7 MB |
 | The same, plus the simulator's in-memory copy of `game.pak` and the save image | about 10 MB |
 | Save image (`run/save.pak`) | about 45–60 KB |
 | Game data archive (`build/game.pak`) | about 1.2 MB |
@@ -189,10 +191,14 @@ to get it onto the Pocket, roughly in order, with the main risks:
      60 Hz). Set the `video.json` scaler modes for 10:9 at 4×.
    * Move the framebuffer DMA base above the heap. The stock base at
      `0x40C00000` leaves only 12 MB under it.
-2. **Toolchain**: `riscv32-unknown-elf-gcc` with newlib,
-   `-march=rv32imafdc -mabi=ilp32d`, using the SoC's linker script. Add a
-   `make pocket` target that builds Angband, the frontend and `hal-pocket.c`
-   into `boot.bin`.
+2. **Toolchain**: done for QEMU (`make qemu`, see §7). xPack
+   `riscv-none-elf-gcc` 15.2 with newlib, `-march=rv32imafdc_zicsr_zifencei
+   -mabi=ilp32d`. Angband and the frontend build without source changes.
+   `src/newlib-stubs.c` adds the four POSIX calls newlib lacks. Still to do:
+   a `make pocket` target that links `hal-pocket.c` with the SoC's linker
+   script and start-up code into `boot.bin`. `src/qemu/start.S` shows what
+   the start-up code must do: set up the stack, turn the FPU on, clear BSS
+   and run the constructors.
 3. **File layer**: done, and used by the simulator (see "Storage" in §2).
    On hardware, check that newlib's `funopen` callback types match
    `vfs.c`. Also set the data slot addresses in `hal-pocket.c` to match
@@ -218,6 +224,14 @@ to get it onto the Pocket, roughly in order, with the main risks:
 * `POCKET_SCRIPT=file ./pocketangband`: scripted button input with
   screenshots, for repeatable UI checks. `POCKET_HEADLESS=1` runs it without
   a window. See the README for the script format.
+* `make qemu-run SCRIPT=file`: the same script on the RISC-V build in
+  QEMU's `virt` machine with 64 MB, like the Pocket.
+  * `hal-qemu.c` mirrors the Pocket HAL. QEMU's `-device loader` places
+    `game.pak` and the save image at fixed RAM addresses, the way the
+    Pocket firmware loads data slots.
+  * Semihosting provides the script, screenshots and save write-back.
+  * Checked so far: boot, character creation, the town, descending, the
+    autosave surviving `kill -9`, and reloading.
 
 ## 8. Licensing
 

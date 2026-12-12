@@ -1,8 +1,9 @@
 /*
  * hal.h - hardware abstraction layer for PocketAngband.
  *
- * Two implementations exist:
+ * Three implementations exist:
  *   hal-sdl.c    desktop simulator (SDL2): window, keyboard and gamepad
+ *   hal-qemu.c   the RISC-V build under QEMU: scripted input, screenshots
  *   hal-pocket.c Analogue Pocket via the openfpga-litex RISC-V SoC
  *
  * Everything above this layer (renderer, controls, Angband frontend) is

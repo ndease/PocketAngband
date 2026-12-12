@@ -19,6 +19,7 @@
  * the Pocket's data slots.
  */
 #include "hal.h"
+#include "script.h"
 
 #include <SDL.h>
 #include <stdio.h>
@@ -43,9 +44,6 @@ static void *game_data, *save_data;
 static size_t game_len, save_len;
 static const char *save_file;
 
-/* Scripted input for automated runs: see POCKET_SCRIPT in README. */
-static FILE *script;
-static uint32_t script_buttons, script_until;
 
 static uint32_t key_to_button(SDL_Keycode k)
 {
@@ -123,8 +121,7 @@ bool hal_init(void)
 
 	env = getenv("POCKET_SCRIPT");
 	if (env) {
-		script = fopen(env, "r");
-		if (!script) fprintf(stderr, "cannot open script %s\n", env);
+		pk_script_open(env);
 	}
 	if (getenv("POCKET_HEADLESS")) {
 		SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
@@ -201,57 +198,10 @@ void hal_present(void)
 	SDL_RenderPresent(renderer);
 }
 
-/*
- * Script lines: "<buttons> <ms>" holds the named buttons (comma separated,
- * e.g. "a", "l,up", "none") for that long; "shot <file>" saves a
- * screenshot; "quit" ends the run. Lines starting with '#' are comments.
- */
-static uint32_t parse_buttons(const char *s)
+static void script_shot(const char *name)
 {
-	static const struct { const char *name; uint32_t bit; } names[] = {
-		{"up", PB_UP}, {"down", PB_DOWN}, {"left", PB_LEFT},
-		{"right", PB_RIGHT}, {"a", PB_A}, {"b", PB_B}, {"x", PB_X},
-		{"y", PB_Y}, {"l", PB_L}, {"r", PB_R}, {"select", PB_SELECT},
-		{"start", PB_START}, {"none", 0}
-	};
-	uint32_t bits = 0;
-	char buf[128], *tok, *save;
-	snprintf(buf, sizeof(buf), "%s", s);
-	for (tok = strtok_r(buf, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
-		size_t i;
-		for (i = 0; i < sizeof(names) / sizeof(names[0]); i++)
-			if (!strcmp(tok, names[i].name)) bits |= names[i].bit;
-	}
-	return bits;
-}
-
-static void script_step(void)
-{
-	char line[256], a[128], b[128];
-	uint32_t now = SDL_GetTicks();
-
-	while (script && (int32_t)(now - script_until) >= 0) {
-		if (!fgets(line, sizeof(line), script)) {
-			fclose(script);
-			script = NULL;
-			script_buttons = 0;
-			return;
-		}
-		if (line[0] == '#' || line[0] == '\n') continue;
-		a[0] = b[0] = 0;
-		if (sscanf(line, "%127s %127s", a, b) < 1) continue;
-		if (!strcmp(a, "quit")) {
-			quit_requested = true;
-			return;
-		}
-		if (!strcmp(a, "shot")) {
-			hal_present();
-			screenshot(b[0] ? b : "pocket-shot.bmp");
-			continue;
-		}
-		script_buttons = parse_buttons(a);
-		script_until = now + (uint32_t)atoi(b);
-	}
+	hal_present();
+	screenshot(name);
 }
 
 uint32_t hal_buttons(void)
@@ -285,8 +235,8 @@ uint32_t hal_buttons(void)
 			break;
 		}
 	}
-	script_step();
-	return key_buttons | pad_buttons | script_buttons;
+	return key_buttons | pad_buttons
+		| pk_script_buttons(SDL_GetTicks(), &quit_requested, script_shot);
 }
 
 uint32_t hal_ticks_ms(void)

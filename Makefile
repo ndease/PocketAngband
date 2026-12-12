@@ -31,7 +31,7 @@ POCKET_CFLAGS := $(CFLAGS) -I$(ANGSRC) -Isrc $(SDL_CFLAGS)
 
 ANG_OBJS := $(addprefix $(BUILD)/angband/,$(ANG_LIST))
 POCKET_SRCS := src/pocket-main.c src/pocket-term.c src/pocket-input.c \
-               src/controls.c src/vfs.c src/hal-sdl.c \
+               src/controls.c src/vfs.c src/script.c src/hal-sdl.c \
                src/fonts/font_5x8.c src/fonts/font_8x12.c src/fonts/font_12x24.c
 POCKET_OBJS := $(patsubst src/%.c,$(BUILD)/pocket/%.o,$(POCKET_SRCS))
 
@@ -86,7 +86,69 @@ fonts:
 		python3 -I tools/fon2c.py $(ANGBAND)/lib/fonts/$${f}x.fon font_$$f > src/fonts/font_$$f.c; \
 	done
 
+# --- RISC-V build, run under QEMU (see docs/DESIGN.md, "Testing") ---------
+#
+#   make qemu                 build build/qemu/pocketangband.elf
+#   make qemu-run             run it headless; SCRIPT=file drives the buttons,
+#                             ARGS=-n starts a new character
+#
+# Same CPU target and newlib as the Pocket build. The toolchain is the xPack
+# riscv-none-elf-gcc unpacked into toolchain/riscv (not in git).
+
+RISCV_PREFIX ?= toolchain/riscv/bin/riscv-none-elf-
+RV_CC     := $(RISCV_PREFIX)gcc
+RV_ARCH   := -march=rv32imafdc_zicsr_zifencei -mabi=ilp32d -mcmodel=medany
+RV_CFLAGS := -O2 -g $(WARN) -std=c99 -D_DEFAULT_SOURCE $(RV_ARCH) \
+             -ffunction-sections -fdata-sections
+RV_ANG_CFLAGS := $(RV_CFLAGS) -w -I$(ANGSRC) -DBUILD_ID=$(VERSION) \
+                 -DPRIVATE_USER_PATH='"/user"'
+QEMU_DIR  := $(BUILD)/qemu
+QEMU_ELF  := $(QEMU_DIR)/pocketangband.elf
+QEMU_SRCS := src/pocket-main.c src/pocket-term.c src/pocket-input.c \
+             src/controls.c src/vfs.c src/script.c src/hal-qemu.c \
+             src/newlib-stubs.c \
+             src/fonts/font_5x8.c src/fonts/font_8x12.c src/fonts/font_12x24.c
+QEMU_OBJS := $(addprefix $(QEMU_DIR)/angband/,$(ANG_LIST)) \
+             $(patsubst src/%.c,$(QEMU_DIR)/pocket/%.o,$(QEMU_SRCS)) \
+             $(QEMU_DIR)/pocket/qemu/start.o
+
+qemu: $(QEMU_ELF) $(PAK)
+
+$(QEMU_ELF): $(QEMU_OBJS) src/qemu/link.ld
+	$(RV_CC) $(RV_ARCH) -nostartfiles -specs=semihost.specs \
+		-T src/qemu/link.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments \
+		-o $@ $(QEMU_OBJS) -lm
+	@$(RISCV_PREFIX)size $@
+
+$(QEMU_DIR)/angband/z-file.o: RV_EXTRA := -include src/vfs-redirect.h -Isrc
+$(QEMU_DIR)/angband/z-file.o: src/vfs-redirect.h src/vfs.h
+
+$(QEMU_DIR)/angband/%.o: $(ANGSRC)/%.c
+	@mkdir -p $(dir $@)
+	@echo "  RV  $<"
+	@$(RV_CC) $(RV_ANG_CFLAGS) $(RV_EXTRA) -c -o $@ $<
+
+$(QEMU_DIR)/pocket/%.o: src/%.c src/*.h
+	@mkdir -p $(dir $@)
+	$(RV_CC) $(RV_CFLAGS) -I$(ANGSRC) -Isrc -c -o $@ $<
+
+$(QEMU_DIR)/pocket/qemu/start.o: src/qemu/start.S
+	@mkdir -p $(dir $@)
+	$(RV_CC) $(RV_ARCH) -c -o $@ $<
+
+comma := ,
+QEMU_SAVE ?= run/qemu-save.pak
+QEMU_ARGS = -machine virt -m 64M -bios none -nographic -monitor none \
+	-serial none -kernel $(QEMU_ELF) \
+	-device loader,file=$(PAK),addr=0x83000000,force-raw=on \
+	$(if $(wildcard $(QEMU_SAVE)),-device loader$(comma)file=$(QEMU_SAVE)$(comma)addr=0x83800000$(comma)force-raw=on) \
+	-semihosting-config enable=on,target=native,arg=pocketangband$(foreach a,$(ARGS),$(comma)arg=$(a))$(if $(SCRIPT),$(comma)arg=script=$(SCRIPT))$(comma)arg=save=$(QEMU_SAVE)
+
+qemu-run: qemu
+	@mkdir -p run
+	qemu-system-riscv32 $(QEMU_ARGS)
+
 clean:
 	rm -rf $(BUILD) $(EXE)
 
-.PHONY: all run test fonts clean
+.PHONY: all run test fonts clean qemu qemu-run

@@ -3,3 +3,4 @@
 /run/
 *.bmp
 .DS_Store
+/toolchain/
