@@ -5,8 +5,9 @@
  *   getuid/getpwuid/getpwnam  user names and "~" in paths (z-file.c,
  *                             player naming): there are no users here.
  *   _gettimeofday             time(), which seeds the RNG and stamps
- *                             savefiles: there is no real-time clock, so it
- *                             counts from a fixed date using hal_ticks_ms.
+ *                             savefiles: hal_unix_time() at start-up (the
+ *                             Pocket's RTC) or, without a clock, a fixed
+ *                             date, advanced by hal_ticks_ms().
  */
 #include <errno.h>
 #include <pwd.h>
@@ -40,11 +41,16 @@ struct passwd *getpwnam(const char *name)
 
 int _gettimeofday(struct timeval *tv, void *tz)
 {
+	static long base;
 	uint32_t ms = hal_ticks_ms();
 
 	(void)tz;
+	if (!base) {
+		base = (long)hal_unix_time() - (long)(ms / 1000);
+		if (base <= 0) base = FIXED_EPOCH;
+	}
 	if (tv) {
-		tv->tv_sec = FIXED_EPOCH + ms / 1000;
+		tv->tv_sec = base + ms / 1000;
 		tv->tv_usec = (suseconds_t)(ms % 1000) * 1000;
 	}
 	return 0;

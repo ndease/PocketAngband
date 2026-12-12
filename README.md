@@ -116,6 +116,22 @@ The QEMU build has no screen. It plays a button script (same format as
 below) and writes `shot` screenshots to the host. It saves to
 `run/qemu-save.pak` (`QEMU_SAVE=` to change), and prints heap use on exit.
 
+## Building for the Pocket
+
+With the same toolchain:
+
+```bash
+make pocket
+```
+
+This writes `build/pocket-sd/boot.bin` (the program, about 1 MB) and
+`build/pocket-sd/game.pak` (the game data). On the openfpga-litex core,
+`boot.bin` replaces the core's `Assets/riscv/common/boot.bin`. The game data
+and saves also need data slots in the core's `data.json`, and the picture
+needs the gateware changed from 266x240 to 400x360. **The Pocket build has
+not been run on hardware yet**; see "Hardware bring-up" in
+[docs/DESIGN.md](docs/DESIGN.md).
+
 ## Layout
 
 ```
@@ -128,8 +144,8 @@ src/vfs-redirect.h   points Angband's z-file.c at the RAM file system
 src/hal.h            hardware abstraction
 src/hal-sdl.c        desktop simulator
 src/hal-qemu.c       RISC-V build under QEMU (scripted, headless)
-src/hal-pocket.c     Analogue Pocket (openfpga-litex), untested draft
-src/qemu/            start-up code and linker script for QEMU "virt"
+src/hal-pocket.c     Analogue Pocket (openfpga-litex), untested on hardware
+src/rv/              RISC-V start-up, linker scripts, Pocket syscalls
 src/newlib-stubs.c   the few POSIX calls bare-metal newlib lacks
 src/script.[ch]      scripted button input (simulator and QEMU)
 src/fonts/           generated from Angband's lib/fonts (tools/fon2c.py)

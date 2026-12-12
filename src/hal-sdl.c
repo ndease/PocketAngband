@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #ifdef __APPLE__
 #include <malloc/malloc.h>
 #endif
@@ -252,6 +253,11 @@ void hal_sleep_ms(uint32_t ms)
 bool hal_quit_requested(void)
 {
 	return quit_requested;
+}
+
+uint32_t hal_unix_time(void)
+{
+	return (uint32_t)time(NULL);
 }
 
 const void *hal_game_data(size_t *len)

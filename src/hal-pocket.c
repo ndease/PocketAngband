@@ -1,21 +1,25 @@
 /*
  * hal-pocket.c - Analogue Pocket HAL on the openfpga-litex RISC-V SoC.
  *
- * STATUS: UNTESTED DRAFT. Written against the openfpga-litex documentation
- * (README, docs/control.md, litex/analogue_pocket.py); it has not been run
- * on hardware. Register addresses can change between SoC builds: check them
- * against the generated csr.h / pocket.svd of the gateware you build. See
- * docs/DESIGN.md ("Hardware bring-up") for the remaining work.
+ * STATUS: UNTESTED ON HARDWARE. Built by `make pocket` into boot.bin, and
+ * written against the openfpga-litex documentation (README,
+ * docs/control.md, lang/linker). Register addresses can change between SoC
+ * builds: check them against the generated csr.h / pocket.svd of the
+ * gateware you build. See docs/DESIGN.md ("Hardware bring-up").
+ *
+ * Boot: the core copies boot.bin (data slot 0) to 0x40000000 and jumps
+ * there (src/rv/start.S, src/rv/pocket.ld).
  *
  * Gateware assumptions (differences from the stock SoC are marked *):
  *   - VexRiscv SMP rv32imafdc at 57.12 MHz
- *   - framebuffer "400x360@60Hz" RGB565 (* stock is 266x240)
- *   - framebuffer placed above the heap (* stock base 0x40C00000 leaves only
- *     ~12 MB below it; Angband needs ~9 MB live heap plus the lib archive)
+ *   - framebuffer "400x360@60Hz" RGB565 (* stock is 266x240, so on the
+ *     stock core the picture will be garbled until the video timing and
+ *     the video.json scaler modes are changed)
  */
 #include "hal.h"
 #include "vfs.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -25,8 +29,8 @@
 #define APF_INPUT_BASE   0xF0001800u
 #define CONT1_KEY        REG32(APF_INPUT_BASE + 0x00)
 
-/* APF_VIDEO: bit 0 vblank_status, bit 1 vblank_triggered (clear on read)
- * -- TODO verify bit positions against the generated csr.h. */
+/* APF_VIDEO: bit 0 vblank_status, bit 1 vblank_triggered (clear on read),
+ * bits 31:2 frame counter. */
 #define APF_VIDEO_BASE   0xF0003000u
 #define APF_VIDEO        REG32(APF_VIDEO_BASE + 0x00)
 #define VBLANK_TRIGGERED (1u << 1)
@@ -38,22 +42,38 @@
 #define FB_DMA_ENABLE    REG32(FB_DMA_BASE + 0x08)
 #define FB_DMA_LOOP      REG32(FB_DMA_BASE + 0x10)
 
+/* APF_RTC: the time the Pocket is set to. */
+#define APF_RTC_UNIX     REG32(0xF0002800u)
+
+/* APF_BRIDGE file API: reads/writes whole data slots to and from RAM. */
+#define BRIDGE_BASE      0xF0000800u
+#define BR_REQUEST_READ  REG32(BRIDGE_BASE + 0x00)
+#define BR_REQUEST_WRITE REG32(BRIDGE_BASE + 0x04)
+#define BR_SLOT_ID       REG32(BRIDGE_BASE + 0x10)
+#define BR_DATA_OFFSET   REG32(BRIDGE_BASE + 0x14)
+#define BR_LENGTH        REG32(BRIDGE_BASE + 0x18)
+#define BR_RAM_ADDRESS   REG32(BRIDGE_BASE + 0x1C)
+#define BR_FILE_SIZE     REG32(BRIDGE_BASE + 0x20)
+#define BR_STATUS        REG32(BRIDGE_BASE + 0x24)
+#define BR_RESULT        REG32(BRIDGE_BASE + 0x2C)
+
 #define CPU_HZ 57120000u
 
 /*
- * Data slots (data.json), loaded into SDRAM by the Pocket firmware before
- * the CPU starts. Both hold .pak archives, which carry their own length.
- *   slot 1  game data (build/game.pak), read-only
- *   slot 2  save image, nonvolatile: the firmware writes this memory back
- *           to the SD card when the core exits or the Pocket sleeps.
- * TODO: check the addresses against the gateware's memory map and the
- * data.json "address" fields, and confirm nonvolatile write-back works
- * (openfpga-litex reports bridge SD writes as broken; see DESIGN.md).
+ * Data slots (the core's data.json; see DESIGN.md). Slot 0 is the program
+ * itself. The others are not preloaded: the program reads them through the bridge into the
+ * heap.
+ *   slot 1  game data (game.pak), read-only
+ *   slot 2  save image (save.pak), nonvolatile. Written back with bridge
+ *           writes, which openfpga-litex reports as unreliable in current
+ *           Pocket firmware: the main hardware risk (see DESIGN.md).
  */
-#define GAME_DATA_ADDR   0x41000000u
-#define GAME_DATA_MAX    (4u << 20)
-#define SAVE_SLOT_ADDR   0x41400000u
-#define SAVE_SLOT_MAX    (1u << 20)
+#define SLOT_GAME_DATA   1
+#define SLOT_SAVE        2
+#define GAME_DATA_MAX    (8u << 20)
+#define SAVE_MAX         (1u << 20)
+#define BRIDGE_CHUNK     (256u << 10)
+#define BRIDGE_TIMEOUT_MS 10000u
 
 /* Two buffers: draw into one while the DMA scans the other. */
 static uint16_t fb[2][POCKET_FB_W * POCKET_FB_H] __attribute__((aligned(64)));
@@ -130,30 +150,127 @@ bool hal_quit_requested(void)
 	return false;
 }
 
-const void *hal_game_data(size_t *len)
+uint32_t hal_unix_time(void)
 {
-	const void *pak = (const void *)(uintptr_t)GAME_DATA_ADDR;
-
-	*len = vfs_pak_size(pak, GAME_DATA_MAX);
-	return *len ? pak : NULL;
+	return APF_RTC_UNIX;
 }
 
-/* Copied to the heap: hal_save_commit overwrites the slot memory while the
- * file system may still be reading the files mounted from the old image. */
+/* ------------------------------------------------------------------ */
+/* Data slots */
+
+/* VexRiscv's data cache does not see the bridge writing to RAM: drop it
+ * after a read (LiteX's flush_cpu_dcache() is the same instruction). */
+static void flush_dcache(void)
+{
+	__asm__ volatile (".word 0x500F" ::: "memory");
+}
+
+static uint32_t slot_size(uint32_t slot)
+{
+	BR_SLOT_ID = slot;
+	(void)BR_SLOT_ID;   /* the size takes a few cycles to follow the id */
+	return BR_FILE_SIZE;
+}
+
+/* Wait for a bridge transfer. Upstream's Rust File API treats status == 1
+ * as "done" (the register clears when read). */
+static bool bridge_wait(void)
+{
+	uint32_t start = hal_ticks_ms();
+
+	while (BR_STATUS != 1) {
+		if (hal_ticks_ms() - start > BRIDGE_TIMEOUT_MS) {
+			fprintf(stderr, "bridge: transfer timed out\n");
+			return false;
+		}
+	}
+	return true;
+}
+
+/* Move 'len' bytes between a slot and RAM, in chunks. */
+static bool bridge_transfer(uint32_t slot, void *ram, uint32_t len, bool write)
+{
+	uint32_t off;
+
+	for (off = 0; off < len; off += BRIDGE_CHUNK) {
+		uint32_t n = len - off < BRIDGE_CHUNK ? len - off : BRIDGE_CHUNK;
+
+		BR_SLOT_ID = slot;
+		BR_DATA_OFFSET = off;
+		BR_LENGTH = n;
+		BR_RAM_ADDRESS = (uint32_t)(uintptr_t)ram + off;
+		if (write) BR_REQUEST_WRITE = 1;
+		else BR_REQUEST_READ = 1;
+		if (!bridge_wait()) return false;
+	}
+	if (!write) flush_dcache();
+	return true;
+}
+
+/* A whole slot read into a new heap buffer, if it holds a .pak archive. */
+static void *read_pak_slot(uint32_t slot, uint32_t max, size_t *len)
+{
+	uint32_t size = slot_size(slot);
+	void *buf;
+
+	*len = 0;
+	if (size == 0 || size > max) return NULL;
+	buf = malloc(size);
+	if (!buf) return NULL;
+	if (!bridge_transfer(slot, buf, size, false)
+			|| vfs_pak_size(buf, size) == 0) {
+		free(buf);
+		return NULL;
+	}
+	*len = vfs_pak_size(buf, size);
+	return buf;
+}
+
+/* Both buffers stay allocated for the whole run (vfs reads them in place). */
+const void *hal_game_data(size_t *len)
+{
+	return read_pak_slot(SLOT_GAME_DATA, GAME_DATA_MAX, len);
+}
+
 const void *hal_save_data(size_t *len)
 {
-	const void *slot = (const void *)(uintptr_t)SAVE_SLOT_ADDR;
-	size_t size = vfs_pak_size(slot, SAVE_SLOT_MAX);
-	void *copy = size ? malloc(size) : NULL;
-
-	*len = copy ? size : 0;
-	if (copy) memcpy(copy, slot, size);
-	return copy;
+	return read_pak_slot(SLOT_SAVE, SAVE_MAX, len);
 }
 
 bool hal_save_commit(const void *data, size_t len)
 {
-	if (len > SAVE_SLOT_MAX) return false;
-	memcpy((void *)(uintptr_t)SAVE_SLOT_ADDR, data, len);
-	return true;
+	if (len > SAVE_MAX) return false;
+	BR_SLOT_ID = SLOT_SAVE;
+	BR_FILE_SIZE = (uint32_t)len;   /* the new size of the file on SD */
+	return bridge_transfer(SLOT_SAVE, (void *)data, (uint32_t)len, true);
+}
+
+/* ------------------------------------------------------------------ */
+/* Start-up and crashes (src/rv/start.S) */
+
+int main(int argc, char *argv[]);
+
+void pk_entry(void)
+{
+	static char *argv[] = { "pocketangband", NULL };
+
+	exit(main(1, argv));
+}
+
+/* Any exception is a crash: paint the screen red so it is visible without
+ * a UART, and report the cause on the UART for whoever has one. */
+void __attribute__((interrupt("machine"), aligned(4))) pk_trap(void)
+{
+	unsigned long cause, epc, tval;
+	size_t i;
+
+	__asm__ volatile ("csrr %0, mcause" : "=r"(cause));
+	__asm__ volatile ("csrr %0, mepc" : "=r"(epc));
+	__asm__ volatile ("csrr %0, mtval" : "=r"(tval));
+	for (i = 0; i < POCKET_FB_W * POCKET_FB_H; i++)
+		fb[0][i] = fb[1][i] = rgb565(160, 0, 0);
+	fprintf(stderr, "\ntrap: mcause=%lu mepc=0x%08lx mtval=0x%08lx\n",
+	        cause, epc, tval);
+	for (;;)
+		;
 }

@@ -67,6 +67,9 @@ void hal_sleep_ms(uint32_t ms);
 /* True once the platform asked us to exit (window closed etc). */
 bool hal_quit_requested(void);
 
+/* Wall-clock time in seconds since 1970, or 0 if there is no clock. */
+uint32_t hal_unix_time(void);
+
 /*
  * Storage. The game runs on the RAM file system in vfs.h; the platform only
  * supplies two blobs in the .pak format (tools/mkpak.py):

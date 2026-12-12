@@ -59,8 +59,8 @@ hardware storage path is the one that gets played and tested.
 
 | Path | Contents | Comes from | Pocket | Simulator |
 |---|---|---|---|---|
-| `/lib` | gamedata, customize, help, screens (about 1.2 MB) | `build/game.pak`, made by `tools/mkpak.py` | data slot, read in place from SDRAM | file, read into memory |
-| `/user` | savefile, prefs, scores, character dumps (about 50 KB) | the save image | nonvolatile data slot | `run/save.pak` |
+| `/lib` | gamedata, customize, help, screens (about 1.2 MB) | `build/game.pak`, made by `tools/mkpak.py` | data slot 1, read through the bridge into the heap | file, read into memory |
+| `/user` | savefile, prefs, scores, character dumps (about 50 KB) | the save image | data slot 2, written back through the bridge | `run/save.pak` |
 
 * Files mounted from an archive are read in place. A file is copied to the
   heap the first time it is written.
@@ -189,29 +189,51 @@ to get it onto the Pocket, roughly in order, with the main risks:
    * Set the video timing to `400x360@60Hz`. The pixel clock must divide the
      CPU clock (57.12 MHz / 5 = 11.4 MHz covers 400×360 plus blanking at
      60 Hz). Set the `video.json` scaler modes for 10:9 at 4×.
-   * Move the framebuffer DMA base above the heap. The stock base at
-     `0x40C00000` leaves only 12 MB under it.
-2. **Toolchain**: done for QEMU (`make qemu`, see §7). xPack
-   `riscv-none-elf-gcc` 15.2 with newlib, `-march=rv32imafdc_zicsr_zifencei
-   -mabi=ilp32d`. Angband and the frontend build without source changes.
-   `src/newlib-stubs.c` adds the four POSIX calls newlib lacks. Still to do:
-   a `make pocket` target that links `hal-pocket.c` with the SoC's linker
-   script and start-up code into `boot.bin`. `src/qemu/start.S` shows what
-   the start-up code must do: set up the stack, turn the FPU on, clear BSS
-   and run the constructors.
-3. **File layer**: done, and used by the simulator (see "Storage" in §2).
-   On hardware, check that newlib's `funopen` callback types match
-   `vfs.c`. Also set the data slot addresses in `hal-pocket.c` to match
-   `data.json` and the gateware memory map.
-4. **Saving** (the biggest risk): openfpga-litex reports that SD writes via
-   the APF bridge are broken in current Pocket firmware. `hal-pocket.c`
-   therefore copies each save image into a **nonvolatile data slot**'s
-   memory. The Pocket firmware should write that back to SD itself on core
-   exit or sleep. This needs testing early. The fallback is to save only on
-   an explicit "Save & quit".
-5. **`hal-pocket.c`**: an untested draft exists (input register,
-   double-buffered framebuffer, vblank wait, `rdcycle` timing). Verify the
-   register bit positions against the generated `csr.h`.
+   * The framebuffer can stay where it is. `hal-pocket.c` points the DMA at
+     its own double buffer, and `src/rv/pocket.ld` keeps the program, heap
+     and stack inside the 12 MB below the stock framebuffer at
+     `0x40C00000`. That leaves about 9.8 MB of heap; play needs about
+     6.5 MB, including the 1.2 MB game data.
+   * `data.json`: add two slots next to slot 0 (`boot.bin`). Slot 1 is
+     `game.pak` (required, read-only). Slot 2 is `save.pak` (optional,
+     writable; it may need to exist as an empty file at first). Both are
+     loaded with `deferload`. Check the `parameters` bits against
+     Analogue's data.json documentation.
+2. **Toolchain and build**: done. `make pocket` builds
+   `build/pocket-sd/boot.bin`, plus `make qemu` for testing (§7). It uses
+   xPack `riscv-none-elf-gcc` 15.2 with newlib,
+   `-march=rv32imafdc_zicsr_zifencei -mabi=ilp32d`. Angband and the
+   frontend build without source changes.
+   * `src/rv/start.S`: sets up the stack and `gp`, turns the FPU on,
+     installs a trap handler, clears BSS, then runs constructors and
+     `main`. It is shared with QEMU; upstream's `init_asm.S` does only the
+     stack and BSS.
+   * `src/rv/pocket.ld`: the layout above, with `boot.bin` linked at
+     `0x40000000`, where the core copies slot 0.
+   * `src/rv/pocket-syscalls.c`: console output to the UART, and a heap
+     that fails cleanly instead of growing into the stack.
+   * `src/newlib-stubs.c`: the four POSIX calls newlib lacks. Time comes
+     from the Pocket's RTC.
+3. **File layer**: done, and exercised by the simulator and QEMU (see
+   "Storage" in §2). On the Pocket, `hal-pocket.c` reads slots 1 and 2
+   whole through the bridge file API into the heap. It works in 256 KB
+   chunks and flushes the VexRiscv data cache after each read.
+4. **Saving** (the biggest risk): `hal_save_commit` sets slot 2's file size
+   and writes the image back with bridge writes. openfpga-litex reports
+   bridge SD writes as unreliable in current Pocket firmware, so this needs
+   testing first. Fallbacks, in order:
+   * a nonvolatile slot that the firmware writes back on exit;
+   * saving only on an explicit "Save & quit";
+   * showing a save code.
+5. **`hal-pocket.c`**: untested on hardware. Verify the following against
+   the generated `csr.h` of the gateware you build:
+   * the input register;
+   * the double-buffered framebuffer and vblank wait;
+   * `rdcycle` timing, the RTC and the bridge registers;
+   * the bridge's "done" status convention, taken from upstream's Rust
+     `File` API.
+
+   A crash paints the screen red and reports `mcause`/`mepc` on the UART.
 6. **Sleep/power-off**: autosave on level change (Angband already does), and
    save when the core is asked to stop.
 7. **Text**: Angband converts text with `mbstowcs`. Make sure newlib has a
@@ -227,8 +249,8 @@ to get it onto the Pocket, roughly in order, with the main risks:
 * `make qemu-run SCRIPT=file`: the same script on the RISC-V build in
   QEMU's `virt` machine with 64 MB, like the Pocket.
   * `hal-qemu.c` mirrors the Pocket HAL. QEMU's `-device loader` places
-    `game.pak` and the save image at fixed RAM addresses, the way the
-    Pocket firmware loads data slots.
+    `game.pak` and the save image at fixed RAM addresses. The Pocket
+    reads them through the bridge instead; that part is not emulated.
   * Semihosting provides the script, screenshots and save write-back.
   * Checked so far: boot, character creation, the town, descending, the
     autosave surviving `kill -9`, and reloading.

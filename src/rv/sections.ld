@@ -1,20 +1,8 @@
 /*
- * link.ld - QEMU "virt" machine, run with -m 64M to match the Pocket's
- * 64 MB of SDRAM. Layout (RAM starts at 0x80000000):
- *
- *   0x80000000  program, then the heap growing up
- *   0x83000000  stack top (grows down)
- *   0x83000000  game data archive  (QEMU -device loader, like a data slot)
- *   0x83800000  save image slot    (likewise)
+ * sections.ld - section layout shared by the RISC-V builds; included by
+ * qemu.ld and pocket.ld, which define the RAM region and __stack_top.
+ * The heap (newlib malloc) runs from _end up to __heap_end.
  */
-OUTPUT_ARCH(riscv)
-ENTRY(_pk_start)
-
-MEMORY
-{
-	RAM (rwx) : ORIGIN = 0x80000000, LENGTH = 48M
-}
-
 SECTIONS
 {
 	.text : {
@@ -67,5 +55,4 @@ SECTIONS
 	. = ALIGN(16);
 	_end = .;
 
-	__stack_top = 0x83000000;
 }

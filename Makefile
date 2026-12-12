@@ -86,14 +86,17 @@ fonts:
 		python3 -I tools/fon2c.py $(ANGBAND)/lib/fonts/$${f}x.fon font_$$f > src/fonts/font_$$f.c; \
 	done
 
-# --- RISC-V build, run under QEMU (see docs/DESIGN.md, "Testing") ---------
+# --- RISC-V builds: QEMU and the Pocket --------------------------------------
 #
-#   make qemu                 build build/qemu/pocketangband.elf
+#   make qemu                 build/rv/qemu.elf, for QEMU's "virt" machine
 #   make qemu-run             run it headless; SCRIPT=file drives the buttons,
 #                             ARGS=-n starts a new character
+#   make pocket               build/pocket-sd/: boot.bin and game.pak for the
+#                             openfpga-litex core (see docs/DESIGN.md)
 #
-# Same CPU target and newlib as the Pocket build. The toolchain is the xPack
-# riscv-none-elf-gcc unpacked into toolchain/riscv (not in git).
+# Both use the Pocket's CPU target and newlib, and share every object except
+# the HAL. The toolchain is the xPack riscv-none-elf-gcc unpacked into
+# toolchain/riscv (not in git; see README).
 
 RISCV_PREFIX ?= toolchain/riscv/bin/riscv-none-elf-
 RV_CC     := $(RISCV_PREFIX)gcc
@@ -102,39 +105,42 @@ RV_CFLAGS := -O2 -g $(WARN) -std=c99 -D_DEFAULT_SOURCE $(RV_ARCH) \
              -ffunction-sections -fdata-sections
 RV_ANG_CFLAGS := $(RV_CFLAGS) -w -I$(ANGSRC) -DBUILD_ID=$(VERSION) \
                  -DPRIVATE_USER_PATH='"/user"'
-QEMU_DIR  := $(BUILD)/qemu
-QEMU_ELF  := $(QEMU_DIR)/pocketangband.elf
-QEMU_SRCS := src/pocket-main.c src/pocket-term.c src/pocket-input.c \
-             src/controls.c src/vfs.c src/script.c src/hal-qemu.c \
-             src/newlib-stubs.c \
+RV_LDFLAGS := $(RV_ARCH) -nostartfiles -Lsrc/rv -Wl,--gc-sections \
+              -Wl,--no-warn-rwx-segments
+RV_DIR    := $(BUILD)/rv
+RV_COMMON := src/pocket-main.c src/pocket-term.c src/pocket-input.c \
+             src/controls.c src/vfs.c src/newlib-stubs.c \
              src/fonts/font_5x8.c src/fonts/font_8x12.c src/fonts/font_12x24.c
-QEMU_OBJS := $(addprefix $(QEMU_DIR)/angband/,$(ANG_LIST)) \
-             $(patsubst src/%.c,$(QEMU_DIR)/pocket/%.o,$(QEMU_SRCS)) \
-             $(QEMU_DIR)/pocket/qemu/start.o
+RV_OBJS   := $(addprefix $(RV_DIR)/angband/,$(ANG_LIST)) \
+             $(patsubst src/%.c,$(RV_DIR)/pocket/%.o,$(RV_COMMON)) \
+             $(RV_DIR)/pocket/rv/start.o
 
-qemu: $(QEMU_ELF) $(PAK)
+$(RV_DIR)/angband/z-file.o: RV_EXTRA := -include src/vfs-redirect.h -Isrc
+$(RV_DIR)/angband/z-file.o: src/vfs-redirect.h src/vfs.h
 
-$(QEMU_ELF): $(QEMU_OBJS) src/qemu/link.ld
-	$(RV_CC) $(RV_ARCH) -nostartfiles -specs=semihost.specs \
-		-T src/qemu/link.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments \
-		-o $@ $(QEMU_OBJS) -lm
-	@$(RISCV_PREFIX)size $@
-
-$(QEMU_DIR)/angband/z-file.o: RV_EXTRA := -include src/vfs-redirect.h -Isrc
-$(QEMU_DIR)/angband/z-file.o: src/vfs-redirect.h src/vfs.h
-
-$(QEMU_DIR)/angband/%.o: $(ANGSRC)/%.c
+$(RV_DIR)/angband/%.o: $(ANGSRC)/%.c
 	@mkdir -p $(dir $@)
 	@echo "  RV  $<"
 	@$(RV_CC) $(RV_ANG_CFLAGS) $(RV_EXTRA) -c -o $@ $<
 
-$(QEMU_DIR)/pocket/%.o: src/%.c src/*.h
+$(RV_DIR)/pocket/%.o: src/%.c src/*.h
 	@mkdir -p $(dir $@)
 	$(RV_CC) $(RV_CFLAGS) -I$(ANGSRC) -Isrc -c -o $@ $<
 
-$(QEMU_DIR)/pocket/qemu/start.o: src/qemu/start.S
+$(RV_DIR)/pocket/rv/start.o: src/rv/start.S
 	@mkdir -p $(dir $@)
 	$(RV_CC) $(RV_ARCH) -c -o $@ $<
+
+# QEMU: files, screenshots and the button script go through semihosting.
+QEMU_ELF  := $(RV_DIR)/qemu.elf
+QEMU_OBJS := $(RV_OBJS) $(RV_DIR)/pocket/script.o $(RV_DIR)/pocket/hal-qemu.o
+
+qemu: $(QEMU_ELF) $(PAK)
+
+$(QEMU_ELF): $(QEMU_OBJS) src/rv/qemu.ld src/rv/sections.ld
+	$(RV_CC) $(RV_LDFLAGS) -specs=semihost.specs -T qemu.ld \
+		-o $@ $(QEMU_OBJS) -lm
+	@$(RISCV_PREFIX)size $@
 
 comma := ,
 QEMU_SAVE ?= run/qemu-save.pak
@@ -148,7 +154,29 @@ qemu-run: qemu
 	@mkdir -p run
 	qemu-system-riscv32 $(QEMU_ARGS)
 
+# Pocket: boot.bin is the raw image the core copies to 0x40000000.
+POCKET_ELF  := $(RV_DIR)/pocket.elf
+POCKET_OBJS := $(RV_OBJS) $(RV_DIR)/pocket/hal-pocket.o \
+               $(RV_DIR)/pocket/rv/pocket-syscalls.o
+POCKET_SD   := $(BUILD)/pocket-sd
+
+pocket: $(POCKET_SD)/boot.bin $(POCKET_SD)/game.pak
+
+$(POCKET_ELF): $(POCKET_OBJS) src/rv/pocket.ld src/rv/sections.ld
+	$(RV_CC) $(RV_LDFLAGS) -specs=nosys.specs -T pocket.ld \
+		-Wl,-Map,$@.map -o $@ $(POCKET_OBJS) -lm
+	@$(RISCV_PREFIX)size $@
+
+$(POCKET_SD)/boot.bin: $(POCKET_ELF)
+	@mkdir -p $(dir $@)
+	$(RISCV_PREFIX)objcopy -O binary $< $@
+	@ls -l $@
+
+$(POCKET_SD)/game.pak: $(PAK)
+	@mkdir -p $(dir $@)
+	cp $< $@
+
 clean:
 	rm -rf $(BUILD) $(EXE)
 
-.PHONY: all run test fonts clean qemu qemu-run
+.PHONY: all run test fonts clean qemu qemu-run pocket

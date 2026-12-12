@@ -1,8 +1,11 @@
 /*
- * start.S - reset entry for the QEMU "virt" build (hal-qemu.c).
+ * start.S - reset entry for the RISC-V builds (QEMU "virt" and the Pocket).
  *
- * QEMU with -bios none jumps straight to the ELF entry in machine mode with
- * no stack and the FPU switched off, which newlib's crt0 does not handle.
+ * Both start the program in machine mode with no usable stack and the FPU
+ * switched off (QEMU with -bios none; the openfpga-litex loader jumps to
+ * 0x40000000), which newlib's crt0 does not handle. Each HAL provides:
+ *   pk_entry  collect arguments, call main(), exit
+ *   pk_trap   report an exception (mtvec points at it)
  */
 	.section .text.start, "ax"
 	.globl _pk_start
@@ -30,5 +33,5 @@ _pk_start:
 	call	atexit
 	call	__libc_init_array
 
-	call	qemu_entry
+	call	pk_entry
 	tail	exit

@@ -6,8 +6,8 @@
  * can be tested without hardware. It mirrors the Pocket HAL where it can:
  *
  *   - storage: QEMU's -device loader places game.pak and the save image in
- *     RAM at fixed addresses, just as the Pocket firmware loads data slots.
- *     Saves are written back to a host file through semihosting.
+ *     RAM at fixed addresses (the Pocket reads its data slots through the
+ *     bridge instead). Saves go back to a host file through semihosting.
  *   - input: a POCKET_SCRIPT-style button script, read through semihosting.
  *   - display: nothing on screen; "shot" lines in the script write BMPs.
  *   - time: the CLINT mtime counter (10 MHz on "virt").
@@ -30,7 +30,7 @@
 #define MIE_MTIE        (1u << 7)
 #define MTIME_HZ        10000000u
 
-/* Keep in step with src/qemu/link.ld and the Makefile's loader options. */
+/* Keep in step with src/rv/qemu.ld and the Makefile's loader options. */
 #define GAME_DATA_ADDR  0x83000000u
 #define GAME_DATA_MAX   (8u << 20)
 #define SAVE_SLOT_ADDR  0x83800000u
@@ -76,7 +76,7 @@ static bool host_rename(const char *from, const char *to)
 
 int main(int argc, char *argv[]);
 
-void qemu_entry(void)
+void pk_entry(void)
 {
 	static char cmdline[512];
 	static char *argv[16];
@@ -205,6 +205,13 @@ void hal_sleep_ms(uint32_t ms)
 bool hal_quit_requested(void)
 {
 	return quit_requested;
+}
+
+/* No clock: newlib-stubs.c counts from a fixed date, which also keeps
+ * scripted runs repeatable. */
+uint32_t hal_unix_time(void)
+{
+	return 0;
 }
 
 const void *hal_game_data(size_t *len)
