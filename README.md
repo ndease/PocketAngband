@@ -124,13 +124,22 @@ With the same toolchain:
 make pocket
 ```
 
-This writes `build/pocket-sd/boot.bin` (the program, about 1 MB) and
-`build/pocket-sd/game.pak` (the game data). On the openfpga-litex core,
-`boot.bin` replaces the core's `Assets/riscv/common/boot.bin`. The game data
-and saves also need data slots in the core's `data.json`, and the picture
-needs the gateware changed from 266x240 to 400x360. **The Pocket build has
-not been run on hardware yet**; see "Hardware bring-up" in
-[docs/DESIGN.md](docs/DESIGN.md).
+This writes `build/pocket-sd/`, laid out like the SD card:
+
+```
+Assets/riscv/PocketAngband.Angband/pocketangband.bin   the program (~1 MB)
+Assets/riscv/PocketAngband.Angband/pocketangband.pak   the game data
+Cores/PocketAngband.Angband/data.json                  slots: program, data, save
+```
+
+The save is created by the Pocket as
+`Saves/riscv/PocketAngband.Angband/pocketangband.sav`. Set
+`POCKET_CORE_ID=Author.Core` to match your core's folder name.
+
+The core itself (`core.json`, `video.json` and the bitstream) has to come
+from a fork of openfpga-litex whose video mode is 400x360 instead of
+266x240. **The Pocket build has not been run on hardware yet**; see
+"Hardware bring-up" in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Layout
 
@@ -146,6 +155,7 @@ src/hal-sdl.c        desktop simulator
 src/hal-qemu.c       RISC-V build under QEMU (scripted, headless)
 src/hal-pocket.c     Analogue Pocket (openfpga-litex), untested on hardware
 src/rv/              RISC-V start-up, linker scripts, Pocket syscalls
+pkg/data.json        the Pocket core's data slots (program, data, save)
 src/newlib-stubs.c   the few POSIX calls bare-metal newlib lacks
 src/script.[ch]      scripted button input (simulator and QEMU)
 src/fonts/           generated from Angband's lib/fonts (tools/fon2c.py)

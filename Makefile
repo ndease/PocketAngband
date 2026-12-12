@@ -91,8 +91,8 @@ fonts:
 #   make qemu                 build/rv/qemu.elf, for QEMU's "virt" machine
 #   make qemu-run             run it headless; SCRIPT=file drives the buttons,
 #                             ARGS=-n starts a new character
-#   make pocket               build/pocket-sd/: boot.bin and game.pak for the
-#                             openfpga-litex core (see docs/DESIGN.md)
+#   make pocket               build/pocket-sd/: the program, game data and
+#                             data.json laid out as on the SD card
 #
 # Both use the Pocket's CPU target and newlib, and share every object except
 # the HAL. The toolchain is the xPack riscv-none-elf-gcc unpacked into
@@ -154,25 +154,35 @@ qemu-run: qemu
 	@mkdir -p run
 	qemu-system-riscv32 $(QEMU_ARGS)
 
-# Pocket: boot.bin is the raw image the core copies to 0x40000000.
-POCKET_ELF  := $(RV_DIR)/pocket.elf
-POCKET_OBJS := $(RV_OBJS) $(RV_DIR)/pocket/hal-pocket.o \
-               $(RV_DIR)/pocket/rv/pocket-syscalls.o
-POCKET_SD   := $(BUILD)/pocket-sd
+# Pocket: an SD card tree to copy onto the card's root. The program is the
+# raw image the core copies to 0x40000000; pkg/data.json defines the slots.
+# The core itself (core.json, video.json, bitstream) comes from the forked
+# openfpga-litex gateware build; see docs/DESIGN.md, "Hardware bring-up".
+POCKET_ELF     := $(RV_DIR)/pocket.elf
+POCKET_OBJS    := $(RV_OBJS) $(RV_DIR)/pocket/hal-pocket.o \
+                  $(RV_DIR)/pocket/rv/pocket-syscalls.o
+POCKET_CORE_ID ?= PocketAngband.Angband
+POCKET_SD      := $(BUILD)/pocket-sd
+POCKET_ASSETS  := $(POCKET_SD)/Assets/riscv/$(POCKET_CORE_ID)
 
-pocket: $(POCKET_SD)/boot.bin $(POCKET_SD)/game.pak
+pocket: $(POCKET_ASSETS)/pocketangband.bin $(POCKET_ASSETS)/pocketangband.pak \
+        $(POCKET_SD)/Cores/$(POCKET_CORE_ID)/data.json
+	@find $(POCKET_SD) -type f | sort
 
 $(POCKET_ELF): $(POCKET_OBJS) src/rv/pocket.ld src/rv/sections.ld
 	$(RV_CC) $(RV_LDFLAGS) -specs=nosys.specs -T pocket.ld \
 		-Wl,-Map,$@.map -o $@ $(POCKET_OBJS) -lm
 	@$(RISCV_PREFIX)size $@
 
-$(POCKET_SD)/boot.bin: $(POCKET_ELF)
+$(POCKET_ASSETS)/pocketangband.bin: $(POCKET_ELF)
 	@mkdir -p $(dir $@)
 	$(RISCV_PREFIX)objcopy -O binary $< $@
-	@ls -l $@
 
-$(POCKET_SD)/game.pak: $(PAK)
+$(POCKET_ASSETS)/pocketangband.pak: $(PAK)
+	@mkdir -p $(dir $@)
+	cp $< $@
+
+$(POCKET_SD)/Cores/$(POCKET_CORE_ID)/data.json: pkg/data.json
 	@mkdir -p $(dir $@)
 	cp $< $@
 

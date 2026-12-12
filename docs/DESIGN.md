@@ -194,11 +194,17 @@ to get it onto the Pocket, roughly in order, with the main risks:
      and stack inside the 12 MB below the stock framebuffer at
      `0x40C00000`. That leaves about 9.8 MB of heap; play needs about
      6.5 MB, including the 1.2 MB game data.
-   * `data.json`: add two slots next to slot 0 (`boot.bin`). Slot 1 is
-     `game.pak` (required, read-only). Slot 2 is `save.pak` (optional,
-     writable; it may need to exist as an empty file at first). Both are
-     loaded with `deferload`. Check the `parameters` bits against
-     Analogue's data.json documentation.
+   * `data.json` is written: `pkg/data.json`, installed by `make pocket`.
+     It follows Analogue's data.json documentation.
+     * Slot 0 is the program, as in the stock core, but core-specific
+       (`0x4B`: reloadable, core-specific, read-only, reset while loading).
+     * Slot 1 is the game data (`0x0A`: core-specific, read-only, deferload).
+     * Slot 2 is the save (`0x22`: core-specific, plus bit 5, so the
+       firmware creates a 1 MB file of `0xFF` when there is none). It is
+       nonvolatile and deferloaded.
+     * The fork also needs its own `core.json`, with platform `riscv`.
+       `sleep_supported` is false in the stock core, so sleep ends the
+       game, but nonvolatile slots are still flushed.
 2. **Toolchain and build**: done. `make pocket` builds
    `build/pocket-sd/boot.bin`, plus `make qemu` for testing (§7). It uses
    xPack `riscv-none-elf-gcc` 15.2 with newlib,
@@ -218,8 +224,10 @@ to get it onto the Pocket, roughly in order, with the main risks:
    "Storage" in §2). On the Pocket, `hal-pocket.c` reads slots 1 and 2
    whole through the bridge file API into the heap. It works in 256 KB
    chunks and flushes the VexRiscv data cache after each read.
-4. **Saving** (the biggest risk): `hal_save_commit` sets slot 2's file size
-   and writes the image back with bridge writes. openfpga-litex reports
+4. **Saving** (the biggest risk): `hal_save_commit` writes the image into
+   slot 2 with bridge writes; the file size never changes. Analogue's
+   docs say the firmware writes nonvolatile slots back to SD on quit,
+   power-off and sleep. openfpga-litex reports
    bridge SD writes as unreliable in current Pocket firmware, so this needs
    testing first. Fallbacks, in order:
    * a nonvolatile slot that the firmware writes back on exit;
@@ -236,8 +244,9 @@ to get it onto the Pocket, roughly in order, with the main risks:
    A crash paints the screen red and reports `mcause`/`mepc` on the UART.
 6. **Sleep/power-off**: autosave on level change (Angband already does), and
    save when the core is asked to stop.
-7. **Text**: Angband converts text with `mbstowcs`. Make sure newlib has a
-   UTF-8 locale, or install Angband's `text_mbcs_hook`.
+7. **Text**: done. Checked under QEMU: newlib (`_MB_CAPABLE`) accepts
+   `setlocale(LC_CTYPE, "C.UTF-8")`, and `mbstowcs` decodes "Dúnadan" and
+   "—" correctly.
 
 ## 7. Testing
 

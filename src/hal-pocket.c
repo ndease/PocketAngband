@@ -60,13 +60,17 @@
 #define CPU_HZ 57120000u
 
 /*
- * Data slots (the core's data.json; see DESIGN.md). Slot 0 is the program
- * itself. The others are not preloaded: the program reads them through the bridge into the
- * heap.
- *   slot 1  game data (game.pak), read-only
- *   slot 2  save image (save.pak), nonvolatile. Written back with bridge
- *           writes, which openfpga-litex reports as unreliable in current
- *           Pocket firmware: the main hardware risk (see DESIGN.md).
+ * Data slots (pkg/data.json). Slot 0 is the program itself; the core's
+ * loader copies it to 0x40000000. The others are deferloaded: the program
+ * reads and writes them through the bridge.
+ *   slot 1  game data (pocketangband.pak), read-only
+ *   slot 2  save image (pocketangband.sav), nonvolatile. Parameter bit 5
+ *           makes the firmware create it, 1 MB of 0xFF, when it is
+ *           missing; the image inside carries its own length, so the file
+ *           size never changes. The firmware writes the slot back to SD
+ *           when the core quits or the Pocket powers off. Bridge writes
+ *           are reported as unreliable in current Pocket firmware: the
+ *           main hardware risk (see DESIGN.md).
  */
 #define SLOT_GAME_DATA   1
 #define SLOT_SAVE        2
@@ -240,8 +244,6 @@ const void *hal_save_data(size_t *len)
 bool hal_save_commit(const void *data, size_t len)
 {
 	if (len > SAVE_MAX) return false;
-	BR_SLOT_ID = SLOT_SAVE;
-	BR_FILE_SIZE = (uint32_t)len;   /* the new size of the file on SD */
 	return bridge_transfer(SLOT_SAVE, (void *)data, (uint32_t)len, true);
 }
 
