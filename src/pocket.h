@@ -38,4 +38,8 @@ void pocket_input_poll(bool wait);
 /* Draw hint bar, wheel and keyboard over the composed frame. */
 void pocket_input_draw_overlays(uint16_t *fb);
 
+/* --- storage (pocket-main.c) --- */
+/* Store the save image if /user changed since the last call. */
+void pocket_persist(void);
+
 #endif

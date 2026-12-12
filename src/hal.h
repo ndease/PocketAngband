@@ -12,6 +12,7 @@
 #define POCKET_HAL_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /*
@@ -65,11 +66,21 @@ void hal_sleep_ms(uint32_t ms);
 /* True once the platform asked us to exit (window closed etc). */
 bool hal_quit_requested(void);
 
-/* Directory holding Angband's read-only lib/ data, with trailing '/'. */
-const char *hal_lib_path(void);
+/*
+ * Storage. The game runs on the RAM file system in vfs.h; the platform only
+ * supplies two blobs in the .pak format (tools/mkpak.py):
+ */
 
-/* Writable directory for saves, scores and user prefs, trailing '/'. */
-const char *hal_user_path(void);
+/* The game-data archive (Angband's lib/ subset). NULL if it is missing. */
+const void *hal_game_data(size_t *len);
+
+/* The last committed save image, or NULL if there is none yet. Files are
+ * read from it in place, so it must stay valid and unchanged until exit
+ * (in particular, hal_save_commit must not write over it). */
+const void *hal_save_data(size_t *len);
+
+/* Store a new save image (saves, scores, prefs). False if it failed. */
+bool hal_save_commit(const void *data, size_t len);
 
 static inline uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b)
 {

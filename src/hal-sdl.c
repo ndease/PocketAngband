@@ -12,7 +12,11 @@
  *   Q           L              W  R
  *   Enter       Start          Right Shift / Backspace  Select
  *   F12         save a screenshot (pocket-shot.bmp)
- *   Escape      quit the simulator
+ *   Escape      quit the simulator (saves first)
+ *
+ * Storage: the game data archive is read from build/game.pak (POCKET_DATA)
+ * and the save image from/to run/save.pak (POCKET_SAVE), standing in for
+ * the Pocket's data slots.
  */
 #include "hal.h"
 
@@ -35,8 +39,9 @@ static SDL_GameController *pad;
 static uint16_t framebuffer[POCKET_FB_W * POCKET_FB_H];
 static uint32_t key_buttons, pad_buttons;
 static bool quit_requested;
-static char lib_path[1024];
-static char user_path[1024];
+static void *game_data, *save_data;
+static size_t game_len, save_len;
+static const char *save_file;
 
 /* Scripted input for automated runs: see POCKET_SCRIPT in README. */
 static FILE *script;
@@ -83,11 +88,26 @@ static uint32_t pad_to_button(Uint8 b)
 	}
 }
 
-static void path_with_slash(char *dst, size_t len, const char *src)
+/* Read a whole file into a new buffer (stands in for an APF data slot). */
+static void *slurp(const char *name, size_t *len)
 {
-	snprintf(dst, len, "%s", src);
-	if (dst[0] && dst[strlen(dst) - 1] != '/')
-		strncat(dst, "/", len - strlen(dst) - 1);
+	FILE *f = fopen(name, "rb");
+	void *buf = NULL;
+	long size;
+
+	*len = 0;
+	if (!f) return NULL;
+	if (fseek(f, 0, SEEK_END) == 0 && (size = ftell(f)) > 0
+			&& fseek(f, 0, SEEK_SET) == 0 && (buf = malloc((size_t)size))) {
+		if (fread(buf, 1, (size_t)size, f) == (size_t)size) {
+			*len = (size_t)size;
+		} else {
+			free(buf);
+			buf = NULL;
+		}
+	}
+	fclose(f);
+	return buf;
 }
 
 bool hal_init(void)
@@ -95,11 +115,11 @@ bool hal_init(void)
 	const char *env;
 	int flags = 0;
 
-	env = getenv("POCKET_LIB");
-	path_with_slash(lib_path, sizeof(lib_path),
-	                env ? env : "vendor/angband/lib/");
-	env = getenv("POCKET_USER");
-	path_with_slash(user_path, sizeof(user_path), env ? env : "run/");
+	env = getenv("POCKET_DATA");
+	game_data = slurp(env ? env : "build/game.pak", &game_len);
+	save_file = getenv("POCKET_SAVE");
+	if (!save_file) save_file = "run/save.pak";
+	save_data = slurp(save_file, &save_len);
 
 	env = getenv("POCKET_SCRIPT");
 	if (env) {
@@ -284,12 +304,33 @@ bool hal_quit_requested(void)
 	return quit_requested;
 }
 
-const char *hal_lib_path(void)
+const void *hal_game_data(size_t *len)
 {
-	return lib_path;
+	*len = game_len;
+	return game_data;
 }
 
-const char *hal_user_path(void)
+const void *hal_save_data(size_t *len)
 {
-	return user_path;
+	*len = save_len;
+	return save_data;
+}
+
+/* Write next to the old image and rename over it, so a crash mid-write
+ * never loses the previous save. The old image stays in memory, where the
+ * file system may still be reading from it. */
+bool hal_save_commit(const void *data, size_t len)
+{
+	char tmp[1024];
+	FILE *f;
+	bool ok;
+
+	snprintf(tmp, sizeof(tmp), "%s.tmp", save_file);
+	f = fopen(tmp, "wb");
+	if (!f) return false;
+	ok = fwrite(data, 1, len, f) == len;
+	ok = (fclose(f) == 0) && ok;
+	if (ok) ok = rename(tmp, save_file) == 0;
+	if (!ok) remove(tmp);
+	return ok;
 }

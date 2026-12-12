@@ -40,7 +40,7 @@ expected to be the blocker.
           │              └──────┬───────────────────┘
  ┌────────┴─────────────────────┴───────┐
  │ hal.h: framebuffer, buttons, time,   │
- │ paths                                │
+ │ storage blobs  (vfs.c: RAM files)    │
  ├──────────────────┬───────────────────┤
  │ hal-sdl.c         │ hal-pocket.c       │
  │ desktop simulator │ openfpga-litex     │
@@ -50,6 +50,37 @@ expected to be the blocker.
 Angband is a pinned git submodule with **no source patches**. The frontend
 works only through Angband's public frontend API (the `term` hooks) and its
 UI input hooks. This keeps upgrades to newer Angband releases cheap.
+
+### Storage
+
+The Pocket gives a core no file system it can use, so Angband runs on a
+small RAM file system (`src/vfs.c`). The simulator uses it too, so the
+hardware storage path is the one that gets played and tested.
+
+| Path | Contents | Comes from | Pocket | Simulator |
+|---|---|---|---|---|
+| `/lib` | gamedata, customize, help, screens (about 1.2 MB) | `build/game.pak`, made by `tools/mkpak.py` | data slot, read in place from SDRAM | file, read into memory |
+| `/user` | savefile, prefs, scores, character dumps (about 50 KB) | the save image | nonvolatile data slot | `run/save.pak` |
+
+* Files mounted from an archive are read in place. A file is copied to the
+  heap the first time it is written.
+* **Hooking Angband without patching it**: `z-file.c` is Angband's only
+  file-system code. The Makefile compiles it with
+  `-include src/vfs-redirect.h`, which renames its `fopen`, `open`, `stat`,
+  `mkdir`, `rename`, `remove` and `opendir` calls to `vfs_*`. `vfs_fopen`
+  returns a real stdio `FILE` (`funopen`, which macOS and newlib both have),
+  so the rest of `z-file.c` is unchanged.
+* `PRIVATE_USER_PATH` is set to `/user`, so prefs and dumps live with the
+  save instead of in Angband's Unix default `~/.angband`.
+* **Saving**: any write under `/user` marks it dirty. The next time the game
+  waits for input, `pocket_persist()` packs `/user` into a new image and
+  hands it to `hal_save_commit()`. That includes the autosave Angband makes
+  on every level change. It is also called on quit. A half-written file is
+  never captured: no commit happens while a file under `/user` is open for
+  writing.
+* The simulator writes the image to a temporary file and renames it over
+  the old one. A crash, even `kill -9`, keeps the last complete save; this
+  was checked by killing the simulator right after a level change.
 
 ## 3. Display
 
@@ -142,9 +173,10 @@ covered by `tests/test_controls.c`.
 | What | Value |
 |---|---|
 | Live heap while playing (game data plus a level) | about 8.7 MB |
-| Savefile | about 50 KB |
-| `lib/` files needed at runtime (gamedata, customize, help, screens, user) | about 1.4 MB |
-| Frontend code (excluding fonts) | about 2,300 lines |
+| The same, plus the simulator's in-memory copy of `game.pak` and the save image | about 10 MB |
+| Save image (`run/save.pak`) | about 45–60 KB |
+| Game data archive (`build/game.pak`) | about 1.2 MB |
+| Frontend code (excluding fonts) | about 3,500 lines |
 
 ## 6. Hardware bring-up (not done yet)
 
@@ -161,18 +193,16 @@ to get it onto the Pocket, roughly in order, with the main risks:
    `-march=rv32imafdc -mabi=ilp32d`, using the SoC's linker script. Add a
    `make pocket` target that builds Angband, the frontend and `hal-pocket.c`
    into `boot.bin`.
-3. **File layer**: Angband reads `lib/` through stdio (`z-file.c`).
-   * Pack the needed `lib/` subset into one archive, loaded by an APF data
-     slot into SDRAM at boot.
-   * Implement newlib's `_open/_read/_lseek/_close/_fstat` and directory
-     listing over that RAM archive.
-   * Writes (savefile, prefs, scores) go to a small RAM filesystem.
+3. **File layer**: done, and used by the simulator (see "Storage" in §2).
+   On hardware, check that newlib's `funopen` callback types match
+   `vfs.c`. Also set the data slot addresses in `hal-pocket.c` to match
+   `data.json` and the gateware memory map.
 4. **Saving** (the biggest risk): openfpga-litex reports that SD writes via
-   the APF bridge are broken in current Pocket firmware. The plan is to
-   serialise the user RAM filesystem into a **nonvolatile data slot**, which
-   the Pocket firmware writes back to SD itself on core exit or sleep. This
-   needs testing early. The fallback is to save only on an explicit
-   "Save & quit".
+   the APF bridge are broken in current Pocket firmware. `hal-pocket.c`
+   therefore copies each save image into a **nonvolatile data slot**'s
+   memory. The Pocket firmware should write that back to SD itself on core
+   exit or sleep. This needs testing early. The fallback is to save only on
+   an explicit "Save & quit".
 5. **`hal-pocket.c`**: an untested draft exists (input register,
    double-buffered framebuffer, vblank wait, `rdcycle` timing). Verify the
    register bit positions against the generated `csr.h`.
@@ -183,7 +213,8 @@ to get it onto the Pocket, roughly in order, with the main risks:
 
 ## 7. Testing
 
-* `make test`: unit tests for the gesture engine and mappings.
+* `make test`: unit tests for the gesture engine and mappings, and for the
+  RAM file system (including bad and hostile archives).
 * `POCKET_SCRIPT=file ./pocketangband`: scripted button input with
   screenshots, for repeatable UI checks. `POCKET_HEADLESS=1` runs it without
   a window. See the README for the script format.

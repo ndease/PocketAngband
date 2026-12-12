@@ -48,7 +48,11 @@ make run
 ```
 
 `make run` starts the game. Pass `-n` (`./pocketangband -n`) to start a new
-character. Saves go to `run/`.
+character. The game is saved to `run/save.pak` on every level change and on
+quit (Escape). `make` also packs the game data into `build/game.pak`. These
+two files stand in for the Pocket's data slots (see "Storage" in
+[docs/DESIGN.md](docs/DESIGN.md)). To look inside a save, run
+`python3 tools/mkpak.py list run/save.pak`.
 
 Keyboard (any SDL game controller also works, mapped by button position):
 
@@ -81,9 +85,9 @@ The script format has one step per line:
 * `quit`: end the run
 * `#`: a comment
 
-Other variables: `POCKET_LIB` (Angband `lib/` path), `POCKET_USER`
-(writable save directory) and `POCKET_MEMSTATS=1` (print heap use on exit,
-macOS only).
+Other variables: `POCKET_DATA` (game data archive, default
+`build/game.pak`), `POCKET_SAVE` (save image, default `run/save.pak`) and
+`POCKET_MEMSTATS=1` (print heap use on exit, macOS only).
 
 ## Layout
 
@@ -91,11 +95,14 @@ macOS only).
 src/controls.[ch]    gesture engine + per-context mappings (pure C, tested)
 src/pocket-input.c   context tracking, smart action, wheel, keyboard, hint bar
 src/pocket-term.c    Angband terminal: renderer and map zoom
-src/pocket-main.c    entry point
+src/pocket-main.c    entry point, storage mount and save commit
+src/vfs.[ch]         RAM file system Angband runs on (tested)
+src/vfs-redirect.h   points Angband's z-file.c at the RAM file system
 src/hal.h            hardware abstraction
 src/hal-sdl.c        desktop simulator
 src/hal-pocket.c     Analogue Pocket (openfpga-litex), untested draft
 src/fonts/           generated from Angband's lib/fonts (tools/fon2c.py)
+tools/mkpak.py       builds, lists and unpacks .pak archives
 vendor/angband/      Angband 4.2.5, git submodule, unmodified
 ```
 

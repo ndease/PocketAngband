@@ -612,6 +612,9 @@ void pocket_input_poll(bool wait)
 
 		if (hal_quit_requested()) handle_quit();
 
+		/* Idle at a real input wait: a good moment to store new saves. */
+		if (wait) pocket_persist();
+
 		/* Back at the command prompt: any look/target session is over. */
 		if (target_mode && inkey_flag && ctx_depth == 0) target_mode = false;
 
