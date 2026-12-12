@@ -29,6 +29,10 @@ static term pocket_term;
 static uint16_t term_fb[TERM_PX_W * TERM_PX_H];
 static uint16_t colors[MAX_COLORS];
 static bool need_present;
+static uint32_t last_present;
+
+/* Longest a refreshed frame waits before it is shown anyway (see FRESH). */
+#define PRESENT_MIN_MS 50
 
 /* --- zoom ----------------------------------------------------------------- */
 
@@ -228,7 +232,13 @@ static errr term_xtra_pocket(int n, int v)
 		return 0;
 	}
 	case TERM_XTRA_FRESH:
-		pocket_present();
+		/* Angband refreshes several times per turn. Show the frame when
+		 * the game next waits for input (pocket_input_poll), or now if
+		 * the last one is older than PRESENT_MIN_MS, so long work (a
+		 * save, a level change) still shows progress. */
+		need_present = true;
+		if (hal_ticks_ms() - last_present >= PRESENT_MIN_MS)
+			pocket_present();
 		return 0;
 	case TERM_XTRA_DELAY:
 		pocket_present();
@@ -315,6 +325,7 @@ void pocket_present(void)
 	pocket_input_draw_overlays(fb);
 	hal_present();
 	need_present = false;
+	last_present = hal_ticks_ms();
 }
 
 errr init_pocket_term(void)

@@ -144,7 +144,9 @@ The context is worked out on each poll, highest priority first:
 * **Diagonals.** A D-pad press waits up to **70 ms** for a perpendicular
   second press and becomes a diagonal if one arrives. Releasing half of a
   diagonal does not cause a stray cardinal step. Opposite directions cancel.
-* **Auto-repeat.** The first repeat comes after 380 ms, then every 140 ms.
+* **Auto-repeat.** The first repeat comes after 250 ms, then every 70 ms
+  (about 14 steps a second). Repeats are made only while the game waits for
+  input, so a slow turn cannot queue steps that run on after release.
   Running and alter never repeat.
 * **Modifiers.** In a context, some buttons are declared modifiers. On the
   map these are L (shift layer), B (run) and X (wheel). A modifier fires on
@@ -203,6 +205,27 @@ Done, off hardware:
   needed, so testing needed two local patches to `env.c`: the
   `timer_get_us/ms` services, and screenshots of kernel flips in RGB565.
   qsim has no button input, so play and saving were not tested there.
+
+**Speed.** On the Pocket, holding a direction felt slow. qsim (with a
+button script, see below) showed a step in a lit room on dungeon level 1
+costing about 24.6 M instructions, roughly 0.25-0.4 s at 95 MHz. About
+two thirds of that was Angband's line-of-sight update (`update_view` and
+the per-grid `square_*` helpers), and much of the rest was redrawing the
+frame 4-5 times per step. Three changes brought it to about 4.3 M
+instructions, so walking is limited again by the 70 ms repeat timer:
+
+| Change | Instructions per step |
+|---|---|
+| Before | 24.6 M |
+| Draw once per input wait (and at most every 50 ms during long work), straight into the kernel's back buffer | 23.1 M |
+| Link-time optimisation (`-flto`) | 15.1 M |
+| Angband built with `-DNDEBUG`, as its own 3DS and DS builds are (bounds-check asserts in every `square()` call) | 4.3 M |
+
+The qsim patches for this (all local to `toolchain/openfpgaSDK`): an
+instruction-based clock (`QSIM_REALTIME=1`, 95 per µs, with
+`clock_nanosleep` advancing it without running code), scripted buttons
+(`QSIM_INPUT="ms:hexmask,..."`), a flip log (`QSIM_FLIPLOG=1`), exact
+instruction counts in OS calls, and RGB565 screenshots of kernel flips.
 
 To do, on the Pocket:
 

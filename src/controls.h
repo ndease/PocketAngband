@@ -25,8 +25,11 @@
 /* Timing defaults (milliseconds). */
 #define PK_CHORD_MS        70   /* window to turn two D-pad presses into a diagonal */
 #define PK_HOLD_MS        450   /* press length that counts as a hold */
-#define PK_REPEAT_DELAY_MS 380  /* first auto-repeat of a held direction */
-#define PK_REPEAT_RATE_MS  140  /* subsequent auto-repeats */
+/* Held-direction walking: about 14 steps a second, close to a keyboard's
+ * auto-repeat. Repeats are only made while the game waits for input, so a
+ * slow turn never queues extra steps to run on after release. */
+#define PK_REPEAT_DELAY_MS 250  /* first auto-repeat of a held direction */
+#define PK_REPEAT_RATE_MS   70  /* subsequent auto-repeats */
 
 /*
  * Input contexts: what Angband is waiting for. Determined by the frontend

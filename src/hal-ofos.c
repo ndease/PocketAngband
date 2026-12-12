@@ -36,8 +36,6 @@
 #define GAME_DATA_MAX  (8u << 20)
 #define SAVE_MAX       (256u << 10)   /* one SDK save slot */
 
-static uint16_t fb[POCKET_FB_W * POCKET_FB_H];
-
 /* Frames shown so far. The SDK's qsim simulator reads it by name
  * (frame_symbol) to know when to take a screenshot. */
 volatile uint32_t pk_frames;
@@ -57,16 +55,16 @@ void hal_shutdown(void)
 {
 }
 
+/* The renderer redraws every pixel of each frame, so it draws straight
+ * into the kernel's back buffer; whatever that buffer held is overwritten. */
 uint16_t *hal_framebuffer(void)
 {
-	return fb;
+	return of_video_surface16();
 }
 
-/* The renderer redraws whole frames, so copy into the back buffer and flip
- * (the kernel's flip cleans the D-cache over the buffer it shows). */
+/* The kernel's flip cleans the D-cache over the buffer it shows. */
 void hal_present(void)
 {
-	memcpy(of_video_surface16(), fb, sizeof(fb));
 	of_video_flip();
 	pk_frames++;
 }

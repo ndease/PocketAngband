@@ -213,13 +213,18 @@ OF_SDK_ROOT ?= toolchain/openfpgaSDK
 OF_SDK    := $(OF_SDK_ROOT)/src/sdk
 OF_RT     := $(OF_SDK_ROOT)/runtime/pocket
 OF_ARCH   := -march=rv32imafc -mabi=ilp32f
-OF_CFLAGS := -O2 -g $(WARN) -std=c99 -D_GNU_SOURCE $(OF_ARCH) \
+# Link-time optimisation inlines Angband's small per-grid helpers (square(),
+# flag_has()...) into the line-of-sight code that dominates each turn.
+OF_LTO    ?= -flto
+OF_CFLAGS := -O2 -g $(OF_LTO) $(WARN) -std=c99 -D_GNU_SOURCE $(OF_ARCH) \
              -ffunction-sections -fdata-sections \
              -fno-tree-loop-distribute-patterns \
              -nostdinc -I$(OF_SDK)/include -isystem $(OF_SDK)/musl/include \
              -DPOCKET_SCREEN_320 -DPOCKET_FOPENCOOKIE
+# -DNDEBUG drops Angband's assert()s, as its own 3DS and DS builds do: two
+# bounds checks in every square() lookup are a large part of a turn here.
 OF_ANG_CFLAGS := $(OF_CFLAGS) -w -I$(ANGSRC) -DBUILD_ID=$(VERSION) \
-                 -DPRIVATE_USER_PATH='"/user"'
+                 -DPRIVATE_USER_PATH='"/user"' -DNDEBUG
 OF_DIR    := $(BUILD)/ofos
 OF_SRCS   := src/pocket-main.c src/pocket-term.c src/pocket-input.c \
              src/controls.c src/vfs.c src/hal-ofos.c \
@@ -247,7 +252,7 @@ $(OF_DIR)/sdk/of_init.o: $(OF_SDK)/of_init.c
 	$(RV_CC) $(OF_CFLAGS) -c -o $@ $<
 
 $(OF_ELF): $(OF_OBJS) $(OF_SDK)/app.ld
-	$(RV_CC) $(OF_ARCH) -nostdlib -static -T $(OF_SDK)/app.ld \
+	$(RV_CC) $(OF_ARCH) -O2 $(OF_LTO) -nostdlib -static -T $(OF_SDK)/app.ld \
 		-L$(OF_SDK)/musl/lib -Wl,--gc-sections -Wl,--no-warn-rwx-segments \
 		-Wl,-Map,$@.map -o $@ $(OF_CRT) $(OF_OBJS) \
 		-Wl,--start-group -lc -lm \

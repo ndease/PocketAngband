@@ -36,8 +36,11 @@ Never run on real hardware yet. Next steps:
 
 The SDK lives in `toolchain/openfpgaSDK` (git-ignored clone; its own
 CLAUDE.md is for SDK/port repos and its container build is not used here).
-qsim needed local patches to `tools/qsim/env.c` (timer services, RGB565
-kernel-flip screenshots); they live only in that clone.
+qsim needed local patches to `tools/qsim/env.c` and `cpu_exec.h` (timer
+services, RGB565 screenshots, an instruction clock, scripted buttons, a
+flip log); they live only in that clone and are listed in DESIGN.md §6
+("Speed"). The openfpgaOS build uses `-flto` and builds Angband with
+`-DNDEBUG`: together they made a step about 5.7x cheaper.
 
 ## Ground rules (decided with the user)
 

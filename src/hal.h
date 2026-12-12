@@ -56,7 +56,9 @@
 bool hal_init(void);
 void hal_shutdown(void);
 
-/* RGB565 buffer of POCKET_FB_W * POCKET_FB_H pixels to draw the frame in. */
+/* RGB565 buffer of POCKET_FB_W * POCKET_FB_H pixels to draw the next frame
+ * in. It may be a different buffer each frame, with old contents, so every
+ * pixel must be drawn before hal_present. */
 uint16_t *hal_framebuffer(void);
 
 /* Show the framebuffer (copy/flip, wait for vblank where relevant). */
