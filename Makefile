@@ -164,16 +164,19 @@ $(OF_ELF): $(OF_OBJS) $(OF_SDK)/app.ld
 # which slots) is ours, in pkg/openfpgaos/.
 OF_AUTHOR   ?= ndease
 OF_URL      ?= https://github.com/ndease/PocketAngband
-OF_CORE_ID  ?= $(OF_AUTHOR).Angband
+OF_SHORT    ?= angband
+# The core folder must be exactly <author>.<shortname> from core.json: the
+# Pocket's card ignores case, but the openFPGA library's tools do not.
+OF_CORE_ID  := $(OF_AUTHOR).$(OF_SHORT)
 OF_PLATFORM ?= angband
 OF_VARIANT  ?= os25
-OF_VERSION  ?= 0.1.0
+OF_VERSION  ?= 0.1.1
 OF_SD       := $(BUILD)/ofos-sd
 OF_COREDIR  := $(OF_SD)/Cores/$(OF_CORE_ID)
 OF_COMMON   := $(OF_SD)/Assets/$(OF_PLATFORM)/common
 OF_TMPL     := $(OF_SDK)/platforms/pocket/templates
 OF_SUBST    := -e 's/{{APP}}/pocketangband/g' -e 's/{{NAME}}/Angband/g' \
-               -e 's/{{SHORT}}/angband/g' -e 's/{{AUTHOR}}/$(OF_AUTHOR)/g' \
+               -e 's/{{SHORT}}/$(OF_SHORT)/g' -e 's/{{AUTHOR}}/$(OF_AUTHOR)/g' \
                -e 's/{{PLATFORM}}/$(OF_PLATFORM)/g' \
                -e 's/{{BITSTREAM}}/$(OF_VARIANT)/g' \
                -e 's/{{VERSION}}/$(OF_VERSION)/g' \

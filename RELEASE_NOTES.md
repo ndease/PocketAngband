@@ -1,15 +1,22 @@
-# PocketAngband 0.1.0
+# PocketAngband 0.1.1
 
 [Angband](https://rephial.org) 4.2.5 for the **Analogue Pocket**, with
 controls designed for the Pocket's buttons. It runs on
 [openfpgaOS](https://github.com/openfpgaOS), which is included in the zip.
 
-This is the first release. It is complete and playable, but it has only
-been tested on one Pocket, so please report anything odd.
+It is complete and playable, but it has only been tested on one Pocket,
+so please report anything odd.
+
+## Changes since 0.1.0
+
+- The core's folder is now `Cores/ndease.angband`, matching its
+  `core.json`, so the openFPGA library can list it. The game itself is
+  unchanged. If you installed 0.1.0, unzip this over it as usual; the SD
+  card ignores the change of case, and your save is not affected.
 
 ## Install
 
-1. Download `PocketAngband-0.1.0.zip`.
+1. Download `PocketAngband-0.1.1.zip`.
 2. Unzip it onto the root of your Pocket's SD card. Merge its `Cores`,
    `Assets` and `Platforms` folders with the ones already on the card.
 3. On the Pocket, open **Cores** (or the library) and start **Angband**.
@@ -18,8 +25,8 @@ Your game is saved to `Saves/angband/common/pocketangband.sav`. To
 upgrade later, unzip the new release over the old one. Your save is not
 touched.
 
-Optional: check the download against `PocketAngband-0.1.0.zip.sha256`
-(`shasum -a 256 -c PocketAngband-0.1.0.zip.sha256`).
+Optional: check the download against `PocketAngband-0.1.1.zip.sha256`
+(`shasum -a 256 -c PocketAngband-0.1.1.zip.sha256`).
 
 ## Controls at a glance
 

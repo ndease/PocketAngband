@@ -120,13 +120,13 @@ This writes `build/ofos-sd/`, laid out like the SD card. Copy its three
 folders onto the card's root, merging with what is there:
 
 ```
-Cores/ndease.Angband/                core JSON (from the SDK's templates),
+Cores/ndease.angband/                core JSON (from the SDK's templates),
                                      os25.rbf_r bitstream, loader.bin,
                                      icon.bin (the core's icon)
 Assets/angband/common/               os.bin (kernel), pocketangband.elf,
                                      pocketangband.pak (game data),
                                      licenses/ (all licence notices)
-Assets/angband/ndease.Angband/Angband.json   which file goes in which slot
+Assets/angband/ndease.angband/Angband.json   which file goes in which slot
 Platforms/angband.json
 Platforms/_images/angband.bin        the library image: the title screen
 ```
@@ -136,7 +136,7 @@ The save goes to the core's first save slot (`pocketangband.sav`, at most
 xPack compiler directly with the SDK's flags instead.
 
 `make release` lays the tree out from scratch and zips it as
-`build/PocketAngband-0.1.0.zip` (set `OF_VERSION` to change the version),
+`build/PocketAngband-0.1.1.zip` (set `OF_VERSION` to change the version),
 with a `.sha256` file beside it. Players unzip it onto the card's root.
 
 To boot it in the SDK's simulator (`tools/qsim`, x86-64 only: on Apple

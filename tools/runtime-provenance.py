@@ -59,8 +59,8 @@ def main():
 PocketAngband runs as a program on openfpgaOS. These files come unmodified
 from the openfpgaOS SDK and belong together; replace them only as a set:
 
-  Cores/ndease.Angband/*.rbf_r          the FPGA bitstream
-  Cores/ndease.Angband/loader.bin
+  Cores/ndease.angband/*.rbf_r          the FPGA bitstream
+  Cores/ndease.angband/loader.bin
   Assets/angband/common/os.bin          the openfpgaOS kernel
 
 openfpgaOS SDK: https://github.com/openfpgaOS/openfpgaSDK

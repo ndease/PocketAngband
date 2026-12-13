@@ -208,7 +208,9 @@ covered by `tests/test_controls.c`.
 * `make ofos` builds `pocketangband.elf` against the SDK's musl
   (rv32imafc/ilp32f, `-nostdinc`, the SDK's `app.ld` and `of_init.c`) with
   the xPack compiler, and lays out `build/ofos-sd/`: a core of our own
-  (`ndease.Angband`, platform `angband`) from the SDK's JSON
+  (`ndease.angband`, platform `angband`; the folder
+  must be exactly author.shortname from `core.json`, case included, for
+  the openFPGA library's tools) from the SDK's JSON
   templates and its prebuilt `os25` bitstream, loader and kernel.
   The card gets the ELF stripped of symbols and debug info (about 1 MB
   instead of 9.5 MB; the loaded bytes are identical, qsim shows the same
